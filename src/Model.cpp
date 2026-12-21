@@ -6,6 +6,7 @@
 #include "Files.hpp"
 #include "GameObjects.hpp"
 #include "Helper.hpp"
+#include "IceReflection.hpp"
 #include "Map.hpp"
 #include "Math.hpp"
 #include "Matrix.hpp"
@@ -610,7 +611,7 @@ extern "C"
         prim->r0 = 0x30;
         prim->g0 = 0x30;
         prim->b0 = 0x30;
-        libgpu_AddPrim(ACTIVE_ORDERING_TABLE->origin + 0xFFD, prim);
+        IceReflection::shadow(entity, prim);
         libgs_GsSetWorkBase(prim + 1);
 
         // vanilla creates some more SVectors here, based on loc, height and radius, but the function it gets passed to

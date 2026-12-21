@@ -10,6 +10,7 @@
 #include "GameData.hpp"
 #include "GameObjects.hpp"
 #include "Helper.hpp"
+#include "IceReflection.hpp"
 #include "Inventory.hpp"
 #include "InventoryUI.hpp"
 #include "ItemSprite.hpp"
@@ -397,7 +398,7 @@ namespace
         else
             buildMapOverlayPrim(prim, &instance, &object, cameraX, cameraY, instance.orderValue < 20);
 
-        libgpu_AddPrim(ACTIVE_ORDERING_TABLE->origin + instance.orderValue, prim);
+        IceReflection::overlay(prim, instance.orderValue);
         libgs_GsSetWorkBase(prim + 1);
     }
 
@@ -551,7 +552,7 @@ namespace
         prim->y2    = pos3.y;
         prim->x3    = mapPos.screenX;
         prim->y3    = mapPos.screenY;
-        libgpu_AddPrim(ACTIVE_ORDERING_TABLE->origin + 0xFFD, prim);
+        IceReflection::shadow(nullptr, prim);
         libgs_GsSetWorkBase(prim + 1);
     }
 
@@ -1139,7 +1140,7 @@ extern "C"
                 prim->clut  = tileData.clut;
                 setMapTilePosData(prim, tileData, CAMERA_X, CAMERA_Y);
 
-                libgpu_AddPrim(ACTIVE_ORDERING_TABLE->origin + 0xFFF, prim);
+                IceReflection::tile(prim);
                 libgs_GsSetWorkBase(prim + 1);
             }
         }

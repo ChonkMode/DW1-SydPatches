@@ -1,0 +1,34 @@
+#pragma once
+
+// Coordinates are pixels on the full, unscrolled background. The same
+// distance field places the snow in the private build and shades each foot.
+namespace IceSurface
+{
+    constexpr int nearest(int a, int b) { return a < b ? a : b; }
+    constexpr int magnitude(int a) { return a < 0 ? -a : a; }
+
+    // Octagonal approximation in map pixels. Negative inside the drift.
+    constexpr int mound(int x, int y, int radius)
+    {
+        x = magnitude(x);
+        y = magnitude(y);
+        return x + y - (nearest(x, y) * 5 >> 3) - radius;
+    }
+
+    constexpr int snow(int map, int x, int y)
+    {
+        if (map == 133) {
+            int v = (y - 148) * 3 / 2;
+            // Follow the northwest edge so the drift stays on this floe.
+            int bank = nearest(mound(x - 418, v + 9, 53),
+                               nearest(mound(x - 448, v + 7, 30), mound(x - 393, v - 24, 32)));
+            return bank > 529 - x - y ? bank : 529 - x - y;
+        }
+        int bank = nearest(mound(x - 194, y - 87, 57),
+                           nearest(mound(x - 226, y - 80, 37), mound(x - 156, y - 119, 37)));
+        return bank > 249 - x - y ? bank : 249 - x - y;
+    }
+
+    // 0 is full blob, 64 is full ice. The midpoint has no ground effect.
+    int coverage(int map, int x, int y);
+} // namespace IceSurface

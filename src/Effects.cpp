@@ -4,6 +4,7 @@
 #include "DigimonData.hpp"
 #include "GameObjects.hpp"
 #include "Helper.hpp"
+#include "IceReflection.hpp"
 #include "Math.hpp"
 #include "Model.hpp"
 #include "extern/dw1.hpp"
@@ -299,7 +300,7 @@ extern "C"
         sprite->scaleY = (scaleY * VIEWPORT_DISTANCE) / distance;
         if (depth <= 0 || depth >= 4096) return;
 
-        libgs_GsSortSprite(sprite, ACTIVE_ORDERING_TABLE, depth);
+        libgs_GsSortSprite(sprite, ACTIVE_ORDERING_TABLE, IceReflection::spriteDepth(depth));
     }
 
     void renderTMDModel(TMDModel* model,

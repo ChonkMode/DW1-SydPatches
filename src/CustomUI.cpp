@@ -1,6 +1,7 @@
 #include "AtlasFont.hpp"
 #include "GameObjects.hpp"
 #include "Helper.hpp"
+#include "IceReflection.hpp"
 #include "Timestamp.hpp"
 #include "extern/libc.hpp"
 
@@ -11,6 +12,12 @@ namespace
 
     void debugOverlayRender(int32_t instanceId)
     {
+        if (IceReflection::onIceMap() && GAME_STATE == 0) {
+            auto& s = IceReflection::stats;
+            getAtlas5px().renderSlow(format("%u %u %u", s.enabled, s.intervals, s.late).data(), 1, RNG_POSITION);
+            getAtlas5px().renderSlow(format("%u", s.busyUs).data(), 1, TIME_POSITION);
+            return;
+        }
         getAtlas5px().renderSlow(format("%u", RNG_STATE).data(), 1, RNG_POSITION);
         getAtlas5px().renderSlow(format("%u", getTimestamp()).data(), 1, TIME_POSITION);
     }

@@ -20,6 +20,10 @@ mv ./work/DIGIMON/ETCDAT/SYSTEM_W.TIM ./work/DIGIMON/STDDAT/SYSTEM_W.TIM
 
 bash ./src/compile.sh
 
+# Private crossing demo, applied only to the staged disc.
+c++ -std=c++17 -O2 tools/freezeland-snow.cpp -o compiled/freezeland-snow
+./compiled/freezeland-snow
+
 # Apply patches
 "$ARMIPS" patches.asm -sym syms.txt
 

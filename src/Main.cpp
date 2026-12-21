@@ -15,6 +15,7 @@
 #include "GameTime.hpp"
 #include "HealingParticles.hpp"
 #include "Helper.hpp"
+#include "IceReflection.hpp"
 #include "Input.hpp"
 #include "Inventory.hpp"
 #include "InventoryUI.hpp"
@@ -478,10 +479,12 @@ namespace
         DRAWING_OFFSET_X_COPY  = DRAWING_OFFSET_X;
         DRAWING_OFFSET_Y_COPY  = DRAWING_OFFSET_Y;
         tickObjects();
+        IceReflection::begin();
         renderObjects();
+        IceReflection::finish();
         libgpu_AddPrim(ACTIVE_ORDERING_TABLE->origin + 0x20, &DR_OFFSETS[ACTIVE_FRAMEBUFFER]);
         libgpu_DrawSync(0);
-        libetc_vsync(3);
+        IceReflection::waitForFrame();
         libgs_GsSwapDispBuff();
         libgs_GsSortClear(0, 0, 0, GS_ORDERING_TABLE + ACTIVE_FRAMEBUFFER);
         libgs_GsDrawOt(GS_ORDERING_TABLE + ACTIVE_FRAMEBUFFER);
