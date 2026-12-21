@@ -11,6 +11,7 @@
 #include "GameObjects.hpp"
 #include "Helper.hpp"
 #include "IceReflection.hpp"
+#include "IceSurface.hpp"
 #include "Inventory.hpp"
 #include "InventoryUI.hpp"
 #include "ItemSprite.hpp"
@@ -1216,7 +1217,9 @@ extern "C"
         if (mapId > 100 && mapId < 104) loadWarpCrystals(mapId);
         if (mapId == 165) loadTrainingPoop();
 
-        loadMapCollisionData(GENERAL_BUFFER.data() + *headerPtr++);
+        auto* collision = GENERAL_BUFFER.data() + *headerPtr++;
+        loadMapCollisionData(collision);
+        IceSurface::load(mapId, collision + 10000, false);
 
         loadMapSounds(getMapSoundId(mapId));
         initializePartnerWaypoint();
@@ -1337,6 +1340,7 @@ extern "C"
             }
         }
 
+        IceSurface::load(CURRENT_SCREEN, buff.buffer, true);
         DRAW_OFFSET_LIMIT_X_MAX = MAP_WIDTH * 0x80 / 2;
         DRAW_OFFSET_LIMIT_Y_MAX = MAP_HEIGHT * 0x80 / 2;
         DRAW_OFFSET_LIMIT_X_MIN = -((MAP_WIDTH * 0x80 - 320) - DRAW_OFFSET_LIMIT_X_MAX);

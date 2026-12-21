@@ -104,6 +104,7 @@ NAMING_DATA:
 ; override vanilla evo reqs, statsgains, dynamic library data and other data implemented elsewhere
 .org 0x8012a84c
 .area 0x8012bbd0-.
+  .importobj "compiled/IceSurface.lib"
 
   .notice "Empty space left: " + (0x8012bbd0-.) + " bytes"
   .fill 0x8012bbd0-.

@@ -1,5 +1,6 @@
 
 #include "GameObjects.hpp"
+#include "IceReflection.hpp"
 
 #include "Timestamp.hpp"
 #include "extern/dw1.hpp"
@@ -67,10 +68,12 @@ extern "C"
 
     void renderObjects()
     {
+        IceReflection::begin();
         auto start = getTimestamp();
         for (auto& obj : WORLD_OBJECTS)
             if (obj.objectId != ObjectID::NONE && obj.render) obj.render(obj.instanceId);
         uint32_t diff = getTimestamp() - start;
+        IceReflection::finish();
         // printf("Render: %dµs\n", diff);
     }
 

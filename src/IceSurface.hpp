@@ -29,6 +29,19 @@ namespace IceSurface
         return bank > 249 - x - y ? bank : 249 - x - y;
     }
 
-    // 0 is full blob, 64 is full ice. The midpoint has no ground effect.
+    constexpr bool supported(int id)
+    {
+        return id == 5 || id == 11 || id == 12 || id == 92 || id == 94 || (id >= 97 && id <= 104) ||
+               (id >= 132 && id <= 137) || (id >= 158 && id <= 162) || id == 235;
+    }
+
+    constexpr bool inBackground(int id)
+    {
+        return id == 5 || id == 12 || (id >= 97 && id <= 104) || id == 136 || id >= 158;
+    }
+
+    void load(int id, const unsigned char* data, bool background);
+    struct Span { int left, right, endY; };
+    Span span(int x, int y, int left, int right);
     int coverage(int map, int x, int y);
 } // namespace IceSurface

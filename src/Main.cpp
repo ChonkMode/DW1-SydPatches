@@ -479,9 +479,7 @@ namespace
         DRAWING_OFFSET_X_COPY  = DRAWING_OFFSET_X;
         DRAWING_OFFSET_Y_COPY  = DRAWING_OFFSET_Y;
         tickObjects();
-        IceReflection::begin();
         renderObjects();
-        IceReflection::finish();
         libgpu_AddPrim(ACTIVE_ORDERING_TABLE->origin + 0x20, &DR_OFFSETS[ACTIVE_FRAMEBUFFER]);
         libgpu_DrawSync(0);
         IceReflection::waitForFrame();

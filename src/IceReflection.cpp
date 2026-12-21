@@ -1,22 +1,22 @@
+#pragma GCC optimize ("Os")
 #include "IceReflection.hpp"
 
 #include "Helper.hpp"
 #include "IceSurface.hpp"
 #include "Math.hpp"
-#include "Timestamp.hpp"
-#include "extern/libetc.hpp"
 #include "extern/libgs.hpp"
 
 namespace
 {
-    // Both field cameras leave a gap between the observed models and HUD.
+    // Keep the models ahead of the backdrop and the HUD behind it in OT order.
     // Resolve after all models and before the snow (30) and HUD (32).
     constexpr int backdrop = 128;
     constexpr int capture  = backdrop + 1;
     constexpr int last     = 0xFFF;
 
+    int offsetX, offsetY;
     bool collecting;
-    bool reflected;
+    bool glow;
     POLY_FT4* tiles[12];
     int count;
 
@@ -24,7 +24,7 @@ namespace
     {
         int x, y, height;
         POLY_FT4* shadow;
-        bool player;
+        int16_t radius;
         uint8_t ice;
     };
 
@@ -33,55 +33,63 @@ namespace
     POLY_FT4* items[sizeof(DROPPED_ITEMS) / sizeof(*DROPPED_ITEMS)];
     int itemCount;
 
-    // FRZL14 has two igloo fronts. FRZL16 has eleven water sprites.
+    // Defer translucent scenery until the background is present.
     struct Overlay
     {
         POLY_FT4* prim;
         int depth;
     };
 
-    Overlay overlays[11];
+    Overlay overlays[48];
     int overlayCount;
 
-    // A strip is half-open in packet coordinates. Both framebuffer axes include
-    // the scrolling draw offset when used in a VRAM move.
-    struct Strip
+    // One 64x48 16-bit scratch rectangle. The igloo's last foreground
+    // sprite leaves only 48 columns. Other maps reserve different pages.
+    int scratchX;
+    constexpr int scratchY = 168;
+    static_assert(64 * 48 * 2 == 6144);
+
+    struct Region
     {
         int left, top, right, bottom;
-        int u, v;
-        const Foot& foot;
-
-        bool visible() const
-        {
-            if (left >= right || top >= bottom) return false;
-            // The near band tapers to the far band's 56-pixel width.
-            return v != 83 || (left < foot.x + 28 && right > foot.x - 28);
-        }
-
-        int weight(int y) const { return ((foot.ice - 32) * 2 * (foot.y + foot.height - y)) / foot.height; }
     };
 
-    constexpr int pageX = 640;
-    static_assert(2 * (48 * 19 + 96 * 12 + 56 * 18) == 6144);
-
-    Strip clip(const Foot& f, int u, int v, int width, int first, int rows)
+    struct Mirror
     {
-        int l = max(f.x - width / 2, -DRAWING_OFFSET_X_COPY);
-        int r = min(f.x + width / 2, 320 - DRAWING_OFFSET_X_COPY);
-        // The image has no per-entity ID. Split shared columns between feet
-        // only where the vertical sampling regions can intersect.
+        Region bounds;
+        int fade;
+        int strength;
+        int weight(int x, int y) const
+        {
+            auto& b = bounds;
+            if (!fade) return (strength * (b.bottom - y)) / (b.bottom - b.top);
+            int edge = min(min(x - b.left, b.right - x), fade);
+            return (strength * (b.bottom - y) * edge) / ((b.bottom - b.top) * fade);
+        }
+    };
+
+    // Assign each column shared by nearby silhouettes to one anchor.
+    // For two feet almost directly above one another, give the nearer
+    // figure priority and shorten the farther image at the next foot.
+    Region clip(const Foot& f)
+    {
+        int radius = min(f.radius, CURRENT_SCREEN == 137 ? 24 : 32);
+        int l = max(f.x - radius, -offsetX), r = min(f.x + radius, 320 - offsetX);
+        int y = f.y + offsetY;
+        int rows = min(f.height, min(y, 240 - y));
         for (int i = 0; i < actorCount; ++i) {
             auto& other = actors[i];
-            if (&other == &f || f.y - f.height >= other.y || other.y - other.height >= f.y) continue;
+            if (&other == &f || IceSurface::magnitude(f.y - other.y) >= max(other.height, rows)) continue;
+            if (IceSurface::magnitude(other.x - f.x) < 10) {
+                if (f.y < other.y || (other.y == f.y && &f < &other))
+                    rows = min(rows, other.y - f.y);
+                continue;
+            }
             int split = (f.x + other.x) >> 1;
-            if (f.x < other.x || (f.x == other.x && &f < &other))
-                r = min(r, split);
-            else
-                l = max(l, split);
+            if (f.x < other.x) r = min(r, split);
+            else l = max(l, split);
         }
-        int y   = f.y + DRAWING_OFFSET_Y_COPY;
-        int end = min(min(f.height, first + rows), min(y, 240 - y));
-        return {l, f.y + first, r, f.y + end, u, v, f};
+        return {l, f.y, r, f.y + rows};
     }
 
     uint32_t pair(int x, int y)
@@ -105,29 +113,30 @@ namespace
         *packet(depth, 1) = 0xE6000000u | mode;
     }
 
-    void copy(const Strip& s)
+    void copy(const Region& s)
     {
         auto* p = packet(capture, 4);
         p[0]    = 0x80000000;
-        p[1]    = pair(s.left + DRAWING_OFFSET_X_COPY,
-                       (1 - ACTIVE_FRAMEBUFFER) * 240 + DRAWING_OFFSET_Y_COPY + 2 * s.foot.y - s.bottom);
-        p[2]    = pair(pageX + s.u, s.v);
+        p[1]    = pair(s.left + offsetX,
+                       (1 - ACTIVE_FRAMEBUFFER) * 240 + offsetY + 2 * s.top - s.bottom);
+        p[2]    = pair(scratchX, scratchY);
         p[3]    = pair(s.right - s.left, s.bottom - s.top);
     }
 
     // GT4 modulation has unity at 128. Lay down (1-a)*ice, then add
     // a*figure with ABR 1. The full map subsequently fills all zero texels.
-    void draw(const Strip& s, const POLY_FT4* tile)
+    void draw(const Mirror& mirror, const Region& s, const POLY_FT4* tile)
     {
         int l = s.left, t = s.top, r = s.right, b = s.bottom;
-        int u = s.u, v = s.v + b - t - 1, lastV = s.v - 1;
-        int clut = 0, page = 0x120 | (pageX / 64);
+        int u = (scratchX & 63) + l - mirror.bounds.left;
+        int v = scratchY + mirror.bounds.bottom - t - 1;
+        int lastV = scratchY + mirror.bounds.bottom - b - 1;
+        int clut = 0, page = 0x120 | (scratchX / 64);
         if (tile) {
             l = max(l, tile->x0);
             r = min(r, tile->x3);
             t = max(t, tile->y0);
             b = min(b, tile->y3);
-            if (l >= r || t >= b) return;
             u     = tile->u0 + l - tile->x0;
             // Lower map tiles end at 255. A literal 256 wraps to row zero.
             int span = tile->v3 - tile->v0;
@@ -136,60 +145,93 @@ namespace
             clut  = tile->clut;
             page  = tile->tpage;
         }
-        int upper = s.weight(t), lower = s.weight(b);
-        if (tile) {
-            upper = 128 - upper;
-            lower = 128 - lower;
-        }
-        // Narrow the near reflection to the far strip at the seam. Keep U
-        // aligned one-to-one with screen X, including clipped screen edges.
-        int bl = l, br = r;
-        if (!tile && s.v == 83) {
-            bl = max(l, s.foot.x - 28);
-            br = min(r, s.foot.x + 28);
-        }
+        auto tint = [&](int x, int y) {
+            int a = mirror.weight(x, y);
+            return (tile ? 128 - a : a) * 0x010101;
+        };
         auto* p = packet(capture, 12);
-        p[0]    = (tile ? 0x3C000000 : 0x3E000000) | (upper * 0x010101);
+        p[0]    = (tile ? 0x3C000000 : 0x3E000000) | tint(l, t);
         p[1]    = pair(l, t);
         p[2]    = pair(u | (v << 8), clut);
-        p[3]    = upper * 0x010101;
+        p[3]    = tint(r, t);
         p[4]    = pair(r, t);
         p[5]    = pair((u + r - l) | (v << 8), page);
-        p[6]    = lower * 0x010101;
-        p[7]    = pair(bl, b);
-        p[8]    = (u + bl - l) | (lastV << 8);
-        p[9]    = p[6];
-        p[10]   = pair(br, b);
-        p[11]   = (u + br - l) | (lastV << 8);
+        p[6]    = tint(l, b);
+        p[7]    = pair(l, b);
+        p[8]    = u | (lastV << 8);
+        p[9]    = tint(r, b);
+        p[10]   = pair(r, b);
+        p[11]   = (u + r - l) | (lastV << 8);
+    }
+
+    // Coalesce equal spans. A 48-row footprint touches at most thirteen
+    // four-pixel bands, even when it starts partway through the first.
+    int bands(const Region& box, Region* out)
+    {
+        int n = 0;
+        int dx = MAP_WIDTH * 64, dy = MAP_HEIGHT * 64;
+        int center = (box.left + box.right) / 2 + dx;
+        for (int top = box.top; top < box.bottom;) {
+            auto span = IceSurface::span(center, top + dy, box.left + dx, box.right + dx);
+            int bottom = min(box.bottom, span.endY - dy);
+            int l = span.left - dx, r = span.right - dx;
+            if (l < r) {
+                if (n && out[n-1].bottom == top && out[n-1].left == l && out[n-1].right == r)
+                    out[n-1].bottom = bottom;
+                else
+                    out[n++] = {l, top, r, bottom};
+            }
+            top = bottom;
+        }
+        return n;
     }
 
     bool reflect(const Foot& f)
     {
-        // One character owns the scratch area until its last quad has sampled it.
-        // Keep the original narrow tamer crop on FRZL14.
-        bool narrow = f.player && CURRENT_SCREEN == 133;
-        // The closer FRZL16 camera can exceed 30 rows. Reuse the tamer
-        // rectangle for the faint last 19 rows of those taller reflections.
-        Strip strips[] = {clip(f, 0, 64, 48, narrow ? 0 : 30, 19),
-                          clip(f, 0, 83, 96, 0, narrow ? 0 : 12),
-                          clip(f, 48, 64, 56, 12, narrow ? 0 : 18)};
-        if (!strips[0].visible() && !strips[1].visible() && !strips[2].visible()) return false;
-
-        // Insertion is reversed. GPU order is copy, invalidate, dim, then add.
-#pragma GCC unroll 1
-        for (auto& s : strips)
-            if (s.visible()) draw(s, nullptr);
-        mask(capture, 3);
-#pragma GCC unroll 1
-        for (auto& s : strips)
-            if (s.visible())
-                for (int i = 0; i < count; ++i)
-                    draw(s, tiles[i]);
-        mask(capture, 2);
-        *packet(capture, 1) = 0x01000000; // Invalidate cached texels after overwriting scratch.
-#pragma GCC unroll 1
-        for (auto& s : strips)
-            if (s.visible()) copy(s);
+        Region box = clip(f);
+        // Two anchors at exactly the same point share one image. Avoid
+        // inserting the hidden actor's blob over the surviving image.
+        if (box.left >= box.right || box.top >= box.bottom) return true;
+        Region rows[14];
+        auto n = bands(box, rows);
+        if (!n) return false;
+        int fade = min(f.radius >= 28 ? 10 : 4, (box.right - box.left) / 2);
+        // Crowded Sanctuary scenes can exhaust the three-refresh budget.
+        // Small silhouettes still get the vertical fade in a single column.
+        if (actorCount >= 4 && f.radius < 28) fade = 0;
+        // Feet on shore still cast a blob on land. Only the part reaching
+        // the water receives the normal full-strength reflection.
+        Mirror m{box, fade, f.ice ? (f.ice - 32) * 2 : 64};
+        // Three lateral bands. Each can intersect at most four tiles.
+        auto* end = GS_WORK_BASES[ACTIVE_FRAMEBUFFER] + sizeof(GS_WORK_BASES[0]);
+        if (glow) end -= sizeof(tiles) / sizeof(*tiles) * sizeof(POLY_FT4) + 20;
+        constexpr int packetBytes = 13 * sizeof(uint32_t);
+        if (libgs_GsGetWorkBase() > end - (n * 3 * 5 * packetBytes + 256)) return false;
+        int edges[] = {box.left, box.left + fade, box.right - fade, box.right};
+        // LIFO: all source pixels copied and cache invalidated before any
+        // ground writes. Both passes use identical clipped geometry.
+        for (int pass = 0; pass < 2; ++pass) {
+            for (int i = 0; i < n; ++i) {
+                for (int j = 0; j < 3; ++j) {
+                    Region q = rows[i];
+                    q.left = max(q.left, edges[j]);
+                    q.right = min(q.right, edges[j+1]);
+                    if (q.left >= q.right) continue;
+                    if (!pass) draw(m, q, nullptr);
+                    else {
+                        for (int k = 0; k < count; ++k) {
+                            const auto* tile = tiles[k];
+                            if (q.left < tile->x3 && q.right > tile->x0 &&
+                                q.top < tile->y3 && q.bottom > tile->y0)
+                                draw(m, q, tile);
+                        }
+                    }
+                }
+            }
+            mask(capture, pass ? 2 : 3);
+        }
+        *packet(capture, 1) = 0x01000000;
+        copy(box);
         mask(capture, 0);
         return true;
     }
@@ -197,37 +239,15 @@ namespace
 
 namespace IceReflection
 {
-    Stats stats;
-
-    // The field loop already waits for DrawSync and VSync(3). Read the clock
-    // around the normal wait without introducing another synchronization.
-    void waitForFrame()
-    {
-        static uint32_t previousBlank, previousTime;
-        const bool field = onIceMap() && GAME_STATE == 0;
-        uint32_t ready = field ? getTimestamp() : 0;
-        libetc_vsync(3);
-        if (!field) {
-            previousTime = 0;
-            return;
-        }
-        uint32_t blank = libetc_vsync(-1);
-        if (!previousTime || stats.enabled != reflected) {
-            stats = {reflected, 0, 0, 0};
-        }
-        else {
-            ++stats.intervals;
-            if (blank - previousBlank > 3) ++stats.late;
-            stats.busyUs = ready - previousTime;
-        }
-        previousBlank = blank;
-        previousTime  = getTimestamp();
-    }
-
     void begin()
     {
         reflected  = false;
-        collecting = onIceMap() && GAME_STATE == 0 && !(POLLED_INPUT & InputButtons::BUTTON_L2);
+        collecting = onIceMap() && GAME_STATE <= 3 && !(POLLED_INPUT & InputButtons::BUTTON_L2);
+        if (!collecting) return;
+        offsetX = GAME_STATE ? DRAWING_OFFSET_X : DRAWING_OFFSET_X_COPY;
+        offsetY = GAME_STATE ? DRAWING_OFFSET_Y : DRAWING_OFFSET_Y_COPY;
+        scratchX = CURRENT_SCREEN == 137 ? 720 : CURRENT_SCREEN == 160 ? 576 : CURRENT_SCREEN == 5 ? 704 : 640;
+        glow = false;
         count = actorCount = itemCount = overlayCount = 0;
     }
 
@@ -248,7 +268,8 @@ namespace IceReflection
 
     void overlay(POLY_FT4* prim, int depth)
     {
-        if (collecting && depth >= backdrop && overlayCount < 11)
+        if (collecting && depth >= backdrop && overlayCount < 48 &&
+            (CURRENT_SCREEN == 133 || (prim->code & 2)))
             overlays[overlayCount++] = {prim, depth};
         else
             libgpu_AddPrim(ACTIVE_ORDERING_TABLE->origin + depth, prim);
@@ -260,9 +281,10 @@ namespace IceReflection
             auto& loc = entity->posData->location;
             int x = (prim->x0 + prim->x3) >> 1;
             int y = (prim->y0 + prim->y3) >> 1;
+            glow = trackGlow(glow, entity->type, x, y);
             int height = getDigimonData(entity->type)->height;
             auto top = getMapPosition(loc.x, loc.y - height, loc.z);
-            int rows = min(49, (2 * (y - top.screenY) + 2) / 3);
+            int rows = min(48, (2 * (y - top.screenY) + 2) / 3);
             if (CURRENT_SCREEN == 133) {
                 if (entity == &TAMER_ENTITY) rows = 19;
                 if (entity->type == DigimonType::AGUMON) rows = 16;
@@ -276,8 +298,9 @@ namespace IceReflection
                 actors[i] = actors[i - 1];
                 --i;
             }
-            const int ice = IceSurface::coverage(CURRENT_SCREEN, x + MAP_WIDTH * 64, y + MAP_HEIGHT * 64);
-            actors[i] = {x, y, rows, prim, entity == &TAMER_ENTITY, static_cast<uint8_t>(ice)};
+            int ice = IceSurface::coverage(CURRENT_SCREEN, x + MAP_WIDTH * 64, y + MAP_HEIGHT * 64);
+            int radius = min(32, max(18, rows + 6));
+            actors[i] = {x, y, rows, prim, static_cast<int16_t>(radius), static_cast<uint8_t>(ice)};
         }
         else if (collecting && !entity && itemCount < 10)
             items[itemCount++] = prim;
@@ -289,17 +312,17 @@ namespace IceReflection
     {
         if (!collecting) return;
         collecting = false;
-        // Three strips, each with up to four clipped tiles, one GT4 and a
-        // four-word move. Four state packets per actor plus three shared.
+        // Each reflection separately checks packet headroom.
         auto* end = GS_WORK_BASES[ACTIVE_FRAMEBUFFER] + sizeof(GS_WORK_BASES[0]);
-        int reserve = actorCount * (3 * (5 * 52 + 20) + 4 * 8) + 64;
-        bool use = count && actorCount && libgs_GsGetWorkBase() <= end - reserve;
+        // A glowing model needs an extra set of up to twelve background tiles.
+        if (glow) end -= sizeof(tiles) / sizeof(*tiles) * sizeof(POLY_FT4) + 20;
+        bool use = count && actorCount && libgs_GsGetWorkBase() <= end - 256;
         auto* ot = ACTIVE_ORDERING_TABLE->origin;
+        if (use && GAME_STATE) use = prepareBattle(ot, glow);
         for (int i = 0; i < count; ++i)
             libgpu_AddPrim(ot + (use ? backdrop : last), tiles[i]);
         for (int i = 0; i < overlayCount; ++i) {
-            // Water is behind the models. The igloo fronts must draw over them.
-            int depth = CURRENT_SCREEN == 135 ? backdrop - 1 : backdrop - 3;
+            int depth = CURRENT_SCREEN == 133 ? backdrop - 3 : backdrop - 1;
             libgpu_AddPrim(ot + (use ? depth : overlays[i].depth), overlays[i].prim);
         }
         for (int i = 0; i < itemCount; ++i)
@@ -316,6 +339,8 @@ namespace IceReflection
             const auto& foot = actors[i];
             auto* blob = foot.shadow;
             if (use) {
+                bool shore = CURRENT_SCREEN == 5 || CURRENT_SCREEN == 11 || CURRENT_SCREEN == 12;
+                if (shore && !foot.ice) reflect(foot);
                 if (foot.ice > 32 && reflect(foot)) continue;
                 if (foot.ice == 32) continue;
                 // The stock blob subtracts its modulated texture (ABR 2).
@@ -325,6 +350,9 @@ namespace IceReflection
             }
             libgpu_AddPrim(ot + (use ? backdrop - 1 : 0xFFD), blob);
         }
-        if (use) mask(last, 1);
+        if (use) {
+            mask(last, 1);
+            if (glow) lightBackdrop(ot, tiles, count);
+        }
     }
 } // namespace IceReflection
