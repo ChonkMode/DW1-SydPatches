@@ -29,9 +29,11 @@ namespace IceSurface
         return bank > 249 - x - y ? bank : 249 - x - y;
     }
 
+    constexpr bool fishing(int id) { return id == 6 || id == 8; }
+
     constexpr bool supported(int id)
     {
-        return id == 5 || id == 11 || id == 12 || id == 92 || id == 94 || (id >= 97 && id <= 104) ||
+        return fishing(id) || id == 5 || id == 11 || id == 12 || id == 92 || id == 94 || (id >= 97 && id <= 104) ||
                (id >= 132 && id <= 137) || (id >= 158 && id <= 162) || id == 235;
     }
 
@@ -40,7 +42,16 @@ namespace IceSurface
         return id == 5 || id == 12 || (id >= 97 && id <= 104) || id == 136 || id >= 158;
     }
 
+    constexpr int capacity = 1344;
     void load(int id, const unsigned char* data, bool background);
+    bool active();
+
+    struct Region
+    {
+        int left, top, right, bottom;
+    };
+
+    int bands(const Region& box, Region* out);
     struct Span { int left, right, endY; };
     Span span(int x, int y, int left, int right);
     int coverage(int map, int x, int y);

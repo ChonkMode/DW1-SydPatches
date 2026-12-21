@@ -1,4 +1,5 @@
 #include "../Files.hpp"
+#include "../IceReflection.hpp"
 #include "../GameObjects.hpp"
 #include "../Script.hpp"
 #include "../extern/KAR.hpp"
@@ -112,12 +113,17 @@ void KAR_setupMatch(int32_t mode)
     }
 }
 
+extern "C" const uint32_t KAR_STONE_ATLAS[];
+
 void KAR_start()
 {
     KAR_resetHints();
     SOME_SCRIPT_SYNC_BIT = 0;
     readFile("\\ETCDAT\\KARRING.TMD", KAR_MODEL_BUFFER.data());
     libgs_GsMapModelingData(KAR_MODEL_BUFFER.data() + 1);
+    constexpr RECT atlas{IceReflection::stoneX, IceReflection::stoneY, 48, IceReflection::stoneRows};
+    libgpu_LoadImage(&atlas, KAR_STONE_ATLAS);
+    libgpu_DrawSync(0);
     initializeOrderingTables();
     KAR_resetHud();
     ENTITY_TABLE.getEntityById(0)->isOnMap = 1;

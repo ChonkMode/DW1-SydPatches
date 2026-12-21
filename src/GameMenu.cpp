@@ -277,7 +277,9 @@ extern "C"
 
     void drawGameMenu()
     {
-        clearTextSubArea2(GAME_MENU_TEXT_DRAW_X, GAME_MENU_TEXT_DRAW_Y, 256, 32);
+        // The legacy clear takes relative pixels and adds (704,256) itself.
+        // Passing the absolute font origin wraps into the lake's sky tiles.
+        clearTextSubArea2(0, 0, 256, 32);
 
         for (auto& entry : gameMenuLabels)
             drawTextSprite(entry);

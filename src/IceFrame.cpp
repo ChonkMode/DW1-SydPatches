@@ -1,3 +1,4 @@
+#pragma GCC optimize ("Os")
 #include "IceReflection.hpp"
 #include "Timestamp.hpp"
 #include "Math.hpp"
@@ -7,6 +8,7 @@
 namespace IceReflection
 {
     bool reflected;
+    bool lineCast;
     Stats stats;
 
     // The field loop already waits for DrawSync and VSync(3). Read the clock
@@ -40,10 +42,16 @@ namespace IceReflection
     bool prepareBattle(GsOT_TAG* ot, bool glow)
     {
         auto address = [](GsOT_TAG* tag) { return reinterpret_cast<uint32_t>(tag) & 0xFFFFFF; };
-        if (ot[4094].p != address(ot + 4093)) return false;
+        // The lake can submit over fifty animated water patches in bucket
+        // 4094. Keep their existing order ahead of the fish and ripples.
+        bool lake = IceSurface::fishing(CURRENT_SCREEN);
+        if (!lake && ot[4094].p != address(ot + 4093)) return false;
 
-        auto* tail = ot + 124;
-        for (auto* bucket = ot + 4093; bucket > ot + 128; --bucket) {
+        auto* tail = ot + 127;
+        for (auto* bucket = ot + (lake ? 4094 : 4093); bucket > ot + 128; --bucket) {
+            // Draw the background waves with mask testing still active.
+            // Fish and ripple sprites follow the normal mask reset.
+            if (bucket == ot + 4093) tail = ot + 124;
             auto* prev = bucket;
             while (prev->p != address(bucket - 1)) {
                 auto* next = reinterpret_cast<GsOT_TAG*>(0x80000000u | prev->p);
@@ -51,7 +59,11 @@ namespace IceReflection
                 // Keep translucent GT3/GT4 model faces in the capture. The
                 // localized backdrop lights those faces in their original order.
                 bool litModel = glow && (op == 0x36 || op == 0x3E);
-                if (!litModel && next->num && op >= 0x20 && op < 0x40 && (op & 2)) {
+                // Once cast, move the original line and float WITH the foreground
+                // sprites. Moving only the scenery puts distant pipes over the line.
+                bool gear = lineCast &&
+                            (op == 0x40 || (op == 0x2C && reinterpret_cast<POLY_FT4*>(next)->clut == 0x609C));
+                if (next->num && (gear || (!litModel && op >= 0x20 && op < 0x40 && (op & 2)))) {
                     prev->p = next->p;
                     next->p = tail->p;
                     tail->p = address(next);

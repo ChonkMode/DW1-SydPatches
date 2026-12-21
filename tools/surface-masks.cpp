@@ -18,9 +18,33 @@ static bool rug(int x, int y, int w, int h)
 {
     return std::abs(7*x-4*y) <= 8*w && std::abs(4*x+7*y) <= 8*h;
 }
+// Dragon Eye Lake. Trace the dark wet-sand seam on MAYO10, inland
+// from the cast boundary. Keep the fishing bank in map coordinates.
+// MAYO10 has a sparse last row filled by animated water, not TFS pixels.
+struct Point { int axis, edge; };
+static int boundary(const Point* p, int axis)
+{
+    while (axis > p[1].axis) ++p;
+    return p->edge + (axis-p->axis)*(p[1].edge-p->edge)/(p[1].axis-p->axis);
+}
+static bool water(int map, int x, int y)
+{
+    static constexpr Point beach[] = {
+        {0,286},{44,286},{59,271},{108,268},{123,257},{132,205},{155,192},{195,188},
+        {242,204},{270,206},{328,226},{447,226},{493,230},{565,252},{602,260},{626,272},
+        {652,291},{674,295},{711,294},{716,312},{758,324},{768,324}
+    };
+    static constexpr Point bank[] = {
+        {133,768},{141,692},{151,692},{176,766},{197,871},{205,889},{256,911}
+    };
+    if (map == 8) return y >= boundary(beach,x);
+    return y >= 76 && x < 1069 && (y < 134 || x <= boundary(bank,y));
+}
 static bool floorPixel(int id, int x, int y, int r, int g, int b)
 {
     switch (id) {
+        case 6: return water(id,x,y) && b > r && b >= g;
+        case 8: return b > r && b >= g;
         // Tropical Jungle and Coela Point. Only the blue water, never sand.
         case 5: return g > r && g > b && b >= 14 && y >= 160 && x > 170;
         case 11: return g > r && b >= r-1 && r <= 21 && x < 300 && y > 170;
@@ -66,7 +90,7 @@ static bool floorPixel(int id, int x, int y, int r, int g, int b)
 // Repeated rows share a single span list. Omit isolated palette noise.
 static Bytes encode(int map, const Bytes& bg, int step)
 {
-    const int w=bg[0]*128, h=bg[2]*128, dx=w>=1024 ? 8 : 4;
+    const int w=bg[0]*128, h=(map==8 ? 5 : bg[2])*128, dx=w>=1024 ? 8 : 4;
     Bytes result{0,0,(unsigned char)step,(unsigned char)dx}, prev;
     int last=-1;
     bool any = false;
@@ -77,16 +101,28 @@ static Bytes encode(int map, const Bytes& bg, int step)
             int hits=0;
             if (x<w) for (int j=y; j<std::min(h,y+step); ++j)
                 for (int k=x;k<x+dx;++k) {
-                    int off=12+bg[4]*512+(j/128*bg[0]+k/128)*16388+(j%128)*128+k%128;
+                    int tile = j/128*bg[0]+k/128;
+                    if (map == 8) {
+                        // Only the western two columns contain submerged pipes.
+                        // Below the beach, use the actual blue water around them.
+                        if (k >= 256 || j < (k < 130 ? 236 : 300)) {
+                            hits += water(map,k,j);
+                            continue;
+                        }
+                        // Three missing tiles in row four precede the last row.
+                        if (j >= 512) tile -= 3;
+                    }
+                    int off=12+bg[4]*512+tile*16388+(j%128)*128+k%128;
                     int p=8+2*bg.at(off);
                     int c=bg.at(p)+256*bg.at(p+1);
                     hits+=floorPixel(map,k,j,c&31,(c>>5)&31,(c>>10)&31);
                 }
-            if (hits*2>dx*step) {
+            // Avoid even a partial cell of overdraw on the rusty bucket.
+            if (IceSurface::fishing(map) ? hits==dx*step : hits*2>dx*step) {
                 if (start<0) start=x;
             } else if (start>=0) {
                 if (x-start>=12) {
-                    if (!row.empty() && row.back()*dx+4>=start) row.pop_back();
+                    if (!IceSurface::fishing(map) && !row.empty() && row.back()*dx+4>=start) row.pop_back();
                     else row.push_back(start/dx);
                     row.push_back(x/dx);
                 }
@@ -116,9 +152,10 @@ int main()
         std::snprintf(path,sizeof path,"work/DIGIMON/MAP/MAP%d/%s.%s",id/15+1,name,
                       IceSurface::inBackground(id)?"TFS":"MAP");
         auto bg=read(tfs), data=read(path);
-        // The supported TFS files have a palette table and a dense tile array.
-        if (bg.size() < 8 || data.empty() ||
-            bg.size() != 8u + bg[4]*512u + bg[0]*bg[2]*16388u) return 1;
+        if (bg.size() < 8 || data.empty()) return 1;
+        if (id == 8 && (bg[0] != 6 || bg[2] != 4)) return 1;
+        const int tiles = id == 8 ? 23 : bg[0]*bg[2];
+        if (bg.size() != 8u + bg[4]*512u + tiles*16388u) return 1;
         // MAYO05 uses bit 15 on nonblack day and night colors. When the
         // dimmed map writes that bit, mask testing rejects the subsequent
         // reflection. All 48 sprites sharing this CLUT are opaque. Leave
@@ -133,7 +170,7 @@ int main()
             staged.close();
             if (!staged) return 1;
         }
-        auto room=std::min<size_t>(1536,(-data.size())&2047);
+        auto room=std::min<size_t>(IceSurface::capacity,(-data.size())&2047);
         bool done=false;
         for (int step : {4,6,8,10,12}) {
             auto rows=encode(id,bg,step);

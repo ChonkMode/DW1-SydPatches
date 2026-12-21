@@ -1,4 +1,5 @@
 #include "IceSurface.hpp"
+#include "Math.hpp"
 #include "extern/dw1.hpp"
 #include "extern/libc.hpp"
 
@@ -6,9 +7,13 @@ namespace IceSurface
 {
     // Cache the current map only. Each row is a run count, a byte count,
     // then pairs of half-open X bounds in background coordinates.
-    static uint8_t data[1536];
+    static uint8_t data[capacity];
     static uint16_t index[224];
     static int loaded = -1;
+
+    // The loader already checked the map list and the span table. Until
+    // both are ready, leave the original draw order and shadows in place.
+    bool active() { return loaded == CURRENT_SCREEN; }
 
     void load(int id, const unsigned char* src, bool background)
     {
@@ -48,6 +53,28 @@ namespace IceSurface
             distance = d;
         }
         return result;
+    }
+
+    // Coalesce equal spans. A 48-row footprint touches at most thirteen
+    // four-pixel bands, even when it starts partway through the first.
+    int bands(const Region& box, Region* out)
+    {
+        int n = 0;
+        int dx = MAP_WIDTH * 64, dy = MAP_HEIGHT * 64;
+        int center = (box.left + box.right) / 2 + dx;
+        for (int top = box.top; top < box.bottom;) {
+            auto span = IceSurface::span(center, top + dy, box.left + dx, box.right + dx);
+            int bottom = min(box.bottom, span.endY - dy);
+            int l = span.left - dx, r = span.right - dx;
+            if (l < r) {
+                if (n && out[n-1].bottom == top && out[n-1].left == l && out[n-1].right == r)
+                    out[n-1].bottom = bottom;
+                else
+                    out[n++] = {l, top, r, bottom};
+            }
+            top = bottom;
+        }
+        return n;
     }
 
     int coverage(int map, int x, int y)

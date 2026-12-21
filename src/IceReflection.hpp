@@ -12,8 +12,13 @@ namespace IceReflection
         uint32_t enabled, intervals, late, busyUs;
     };
 
-    inline bool onIceMap() { return IceSurface::supported(CURRENT_SCREEN); }
+    inline bool onIceMap() { return IceSurface::active(); }
 
+    // Split the existing 64 x 48 scratch on FRZL17. The last 13 rows
+    // stay resident throughout the match for the stone CLUTs and sprites.
+    inline constexpr int stoneX = 640, stoneY = 203, stoneRows = 13;
+    extern bool lineCast;
+    extern bool collecting;
     extern Stats stats;
     extern bool reflected;
     bool prepareBattle(GsOT_TAG* ot, bool glow);

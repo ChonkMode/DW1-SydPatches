@@ -15,7 +15,7 @@ namespace
     constexpr int last     = 0xFFF;
 
     int offsetX, offsetY;
-    bool collecting;
+    using IceReflection::collecting;
     bool glow;
     POLY_FT4* tiles[12];
     int count;
@@ -34,13 +34,7 @@ namespace
     int itemCount;
 
     // Defer translucent scenery until the background is present.
-    struct Overlay
-    {
-        POLY_FT4* prim;
-        int depth;
-    };
-
-    Overlay overlays[48];
+    POLY_FT4* overlays[48];
     int overlayCount;
 
     // One 64x48 16-bit scratch rectangle. The igloo's last foreground
@@ -49,10 +43,7 @@ namespace
     constexpr int scratchY = 168;
     static_assert(64 * 48 * 2 == 6144);
 
-    struct Region
-    {
-        int left, top, right, bottom;
-    };
+    using IceSurface::Region;
 
     struct Mirror
     {
@@ -164,28 +155,6 @@ namespace
         p[11]   = (u + r - l) | (lastV << 8);
     }
 
-    // Coalesce equal spans. A 48-row footprint touches at most thirteen
-    // four-pixel bands, even when it starts partway through the first.
-    int bands(const Region& box, Region* out)
-    {
-        int n = 0;
-        int dx = MAP_WIDTH * 64, dy = MAP_HEIGHT * 64;
-        int center = (box.left + box.right) / 2 + dx;
-        for (int top = box.top; top < box.bottom;) {
-            auto span = IceSurface::span(center, top + dy, box.left + dx, box.right + dx);
-            int bottom = min(box.bottom, span.endY - dy);
-            int l = span.left - dx, r = span.right - dx;
-            if (l < r) {
-                if (n && out[n-1].bottom == top && out[n-1].left == l && out[n-1].right == r)
-                    out[n-1].bottom = bottom;
-                else
-                    out[n++] = {l, top, r, bottom};
-            }
-            top = bottom;
-        }
-        return n;
-    }
-
     bool reflect(const Foot& f)
     {
         Region box = clip(f);
@@ -198,7 +167,8 @@ namespace
         int fade = min(f.radius >= 28 ? 10 : 4, (box.right - box.left) / 2);
         // Crowded Sanctuary scenes can exhaust the three-refresh budget.
         // Small silhouettes still get the vertical fade in a single column.
-        if (actorCount >= 4 && f.radius < 28) fade = 0;
+        // Adjacent strips of the lake share one continuous vertical fade.
+        if (!f.shadow || (actorCount >= 4 && f.radius < 28)) fade = 0;
         // Feet on shore still cast a blob on land. Only the part reaching
         // the water receives the normal full-strength reflection.
         Mirror m{box, fade, f.ice ? (f.ice - 32) * 2 : 64};
@@ -228,7 +198,10 @@ namespace
                     }
                 }
             }
-            mask(capture, pass ? 2 : 3);
+            // The lake strip has already hidden the submerged geometry.
+            // Only there, let the water pass replace those masked pixels.
+            bool waterCover = !f.shadow && f.x >= -128 && f.x < 0;
+            mask(capture, pass ? (waterCover ? 0 : 2) : 3);
         }
         *packet(capture, 1) = 0x01000000;
         copy(box);
@@ -239,6 +212,9 @@ namespace
 
 namespace IceReflection
 {
+    bool collecting;
+    static_assert(stoneY + stoneRows == scratchY + 48);
+
     void begin()
     {
         reflected  = false;
@@ -246,8 +222,10 @@ namespace IceReflection
         if (!collecting) return;
         offsetX = GAME_STATE ? DRAWING_OFFSET_X : DRAWING_OFFSET_X_COPY;
         offsetY = GAME_STATE ? DRAWING_OFFSET_Y : DRAWING_OFFSET_Y_COPY;
-        scratchX = CURRENT_SCREEN == 137 ? 720 : CURRENT_SCREEN == 160 ? 576 : CURRENT_SCREEN == 5 ? 704 : 640;
+        scratchX = CURRENT_SCREEN == 137 ? 720 : CURRENT_SCREEN == 160 ? 576 : CURRENT_SCREEN == 8 ? 448 :
+                   (CURRENT_SCREEN == 5 || CURRENT_SCREEN == 6) ? 704 : 640;
         glow = false;
+        lineCast = false;
         count = actorCount = itemCount = overlayCount = 0;
     }
 
@@ -268,9 +246,13 @@ namespace IceReflection
 
     void overlay(POLY_FT4* prim, int depth)
     {
-        if (collecting && depth >= backdrop && overlayCount < 48 &&
-            (CURRENT_SCREEN == 133 || (prim->code & 2)))
-            overlays[overlayCount++] = {prim, depth};
+        if (collecting && !IceSurface::fishing(CURRENT_SCREEN) && depth >= backdrop && overlayCount < 48 &&
+            (CURRENT_SCREEN == 133 || (prim->code & 2))) {
+            // The GPU ignores the upper halfword following UV2. Keep the
+            // original OT bucket there until the fallback decision.
+            prim->pad1 = depth;
+            overlays[overlayCount++] = prim;
+        }
         else
             libgpu_AddPrim(ACTIVE_ORDERING_TABLE->origin + depth, prim);
     }
@@ -285,11 +267,15 @@ namespace IceReflection
             int height = getDigimonData(entity->type)->height;
             auto top = getMapPosition(loc.x, loc.y - height, loc.z);
             int rows = min(48, (2 * (y - top.screenY) + 2) / 3);
+            if (CURRENT_SCREEN == 136) rows = min(rows, stoneY - scratchY);
             if (CURRENT_SCREEN == 133) {
                 if (entity == &TAMER_ENTITY) rows = 19;
                 if (entity->type == DigimonType::AGUMON) rows = 16;
                 if (entity->type == DigimonType::PHOENIXMON) rows = 29;
             }
+            // On the beach the shadow center is five pixels above the soles.
+            // Sort and test the surface at the same point used for capture.
+            if (CURRENT_SCREEN == 8 && entity == &TAMER_ENTITY) y += 5;
             // Insert ascending. LIFO execution starts at the lowest foot: all
             // its writes are below the rows any later actor will copy.
             int i = actorCount++;
@@ -316,14 +302,19 @@ namespace IceReflection
         auto* end = GS_WORK_BASES[ACTIVE_FRAMEBUFFER] + sizeof(GS_WORK_BASES[0]);
         // A glowing model needs an extra set of up to twelve background tiles.
         if (glow) end -= sizeof(tiles) / sizeof(*tiles) * sizeof(POLY_FT4) + 20;
-        bool use = count && actorCount && libgs_GsGetWorkBase() <= end - 256;
+        // No one has a ground shadow once the player boards Seadramon.
+        auto* npc = ENTITY_TABLE.npc1;
+        bool summon = CURRENT_SCREEN == 6 && npc && npc->type == DigimonType::NPC_SEADRAMON &&
+                      npc->isOnScreen && LOCAL_MAP_OBJECT_INSTANCE[38].flag != 1;
+        bool use = count && (actorCount || summon) && libgs_GsGetWorkBase() <= end - 256;
         auto* ot = ACTIVE_ORDERING_TABLE->origin;
-        if (use && GAME_STATE) use = prepareBattle(ot, glow);
+        bool lake = IceSurface::fishing(CURRENT_SCREEN);
+        if (use && (GAME_STATE || lake)) use = prepareBattle(ot, glow);
         for (int i = 0; i < count; ++i)
             libgpu_AddPrim(ot + (use ? backdrop : last), tiles[i]);
         for (int i = 0; i < overlayCount; ++i) {
             int depth = CURRENT_SCREEN == 133 ? backdrop - 3 : backdrop - 1;
-            libgpu_AddPrim(ot + (use ? depth : overlays[i].depth), overlays[i].prim);
+            libgpu_AddPrim(ot + (use ? depth : overlays[i]->pad1), overlays[i]);
         }
         for (int i = 0; i < itemCount; ++i)
             libgpu_AddPrim(ot + (use ? backdrop - 1 : 0xFFD), items[i]);
@@ -339,7 +330,7 @@ namespace IceReflection
             const auto& foot = actors[i];
             auto* blob = foot.shadow;
             if (use) {
-                bool shore = CURRENT_SCREEN == 5 || CURRENT_SCREEN == 11 || CURRENT_SCREEN == 12;
+                bool shore = lake || CURRENT_SCREEN == 5 || CURRENT_SCREEN == 11 || CURRENT_SCREEN == 12;
                 if (shore && !foot.ice) reflect(foot);
                 if (foot.ice > 32 && reflect(foot)) continue;
                 if (foot.ice == 32) continue;
@@ -351,6 +342,18 @@ namespace IceReflection
             libgpu_AddPrim(ot + (use ? backdrop - 1 : 0xFFD), blob);
         }
         if (use) {
+            // MAYO06 object 38 covers the submerged part of the summoned
+            // NPC. Its top edge stays at the waterline as the camera pans.
+            // The root moves underwater, off the walkable shadow grid.
+            // Its waterline is below both riders. Queue it last so LIFO
+            // copies the body before the boarding player paints the lake.
+            if (summon) {
+                // Cover the 128x48 strip in two scratch copies. Animation 30
+                // turns broadside for boarding and extends past both ends.
+                int extra = npc->animId == 30 ? 64 : 0;
+                for (int x = -96 - extra; x < extra; x += 64)
+                    reflect({x, 32, 48, nullptr, 32, 64});
+            }
             mask(last, 1);
             if (glow) lightBackdrop(ot, tiles, count);
         }
