@@ -32,6 +32,7 @@
 .org 0x800d3078
 .area 0x800e9294-.
   .importobj "compiled/Cave3.lib"
+  .importobj "compiled/TerrainCoverage.lib"
 
   .notice "Cave3 Empty space left: " + (0x800e9294-.) + " bytes"
   .fill 0x800e9294-.
@@ -106,6 +107,7 @@ NAMING_DATA:
 .org 0x8012a84c
 .area 0x8012bbd0-.
   .importobj "compiled/IceSurface.lib"
+  .importobj "compiled/TerrainFloor.lib"
 
   .notice "Empty space left: " + (0x8012bbd0-.) + " bytes"
   .fill 0x8012bbd0-.
@@ -122,6 +124,8 @@ NAMING_DATA:
 .org 0x8012f36c
 .area 0x8012ffc4-.
   .importobj "compiled/MusicNameList.lib"
+  .importobj "compiled/TerrainLight.lib"
+  .importobj "compiled/TerrainShape.lib"
 
   .notice "Empty space left: " + (0x8012ffc4-.) + " bytes"
   .fill 0x8012ffc4-.

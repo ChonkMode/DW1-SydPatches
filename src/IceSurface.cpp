@@ -13,7 +13,7 @@ namespace IceSurface
 
     // The loader already checked the map list and the span table. Until
     // both are ready, leave the original draw order and shadows in place.
-    bool active() { return loaded == CURRENT_SCREEN; }
+    bool active() { return loaded == CURRENT_SCREEN && !floorOnly(loaded); }
 
     void load(int id, const unsigned char* src, bool background)
     {
@@ -79,6 +79,7 @@ namespace IceSurface
 
     bool reflective(int x, int y)
     {
+        if (floorOnly(CURRENT_SCREEN)) return false;
         x += MAP_WIDTH * 64;
         y += MAP_HEIGHT * 64;
         return span(x, y, x, x + 1).right != 0;

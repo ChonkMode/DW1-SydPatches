@@ -40,6 +40,62 @@ static bool water(int map, int x, int y)
     if (map == 8) return y >= boundary(beach,x);
     return y >= 76 && x < 1069 && (y < 134 || x <= boundary(bank,y));
 }
+// Conservative outlines in background pixels. Canyon collision tiles can
+// cross a cliff edge, and the walkable bridge is narrower than its grid.
+struct Vertex { int x, y; };
+template<size_t N>
+static bool inside(const Vertex (&polygon)[N], int x, int y)
+{
+    bool hit = false;
+    auto a = polygon[N-1];
+    for (auto b : polygon) {
+        if ((a.y > y) != (b.y > y) && x < a.x + (y-a.y)*(b.x-a.x)/double(b.y-a.y)) hit = !hit;
+        a = b;
+    }
+    return hit;
+}
+
+static bool canyon(int map, int x, int y)
+{
+    static constexpr Vertex entrance[] = {
+        {0,128},{61,89},{194,70},{238,76},{245,94},{292,107},{316,131},
+        {298,148},{378,164},{391,154},{430,174},{467,239},{519,266},{492,432},
+        {515,673},{564,719},{564,768},{183,768},{180,620},{212,521},{166,480},
+        {122,426},{103,363},{92,296},{58,262},{46,212},{0,187},
+    };
+    static constexpr Vertex north[] = {
+        {327,0},{367,0},{355,27},{376,47},{390,118},{377,143},{330,137},
+        {311,90},{269,48},{296,28},{312,27},
+    };
+    static constexpr Vertex upper[] = {
+        {322,138},{357,121},{485,290},{435,309},
+    };
+    static constexpr Vertex middle[] = {
+        {383,345},{410,303},{435,304},{479,285},{549,294},{583,314},{599,381},
+        {596,410},{603,462},{573,495},{480,487},{422,449},{389,402},
+    };
+    static constexpr Vertex lower[] = {
+        {281,471},{419,407},{451,458},{311,519},
+    };
+    static constexpr Vertex south[] = {
+        {63,526},{93,484},{155,440},{229,443},{272,466},{311,521},{287,624},
+        {206,707},{163,722},{77,685},{63,640},{87,584},
+    };
+    static constexpr Vertex exit[] = {
+        {81,672},{154,704},{117,768},{46,768},
+    };
+    static constexpr Vertex three[] = {
+        {84,279},{149,231},{218,241},{245,279},{392,292},{443,256},{545,259},
+        {536,282},{587,300},{609,337},{578,360},{501,376},{546,424},{549,447},
+        {490,482},{388,517},{302,514},{258,466},{262,430},{306,400},{314,350},
+        {234,318},{193,328},{97,318},
+    };
+    if (map == 36) return inside(entrance,x,y);
+    if (map == 129) return inside(three,x,y);
+    return inside(north,x,y) || inside(upper,x,y) || inside(middle,x,y) ||
+           inside(lower,x,y) || inside(south,x,y) || inside(exit,x,y);
+}
+
 static bool floorPixel(int id, int x, int y, int r, int g, int b)
 {
     switch (id) {
@@ -94,6 +150,7 @@ static Bytes encode(int map, const Bytes& bg, int step)
     Bytes result{0,0,(unsigned char)step,(unsigned char)dx}, prev;
     int last=-1;
     bool any = false;
+    const bool strict = IceSurface::fishing(map) || IceSurface::floorOnly(map);
     for (int y=0;y<h;y+=step) {
         Bytes row;
         int start=-1;
@@ -101,6 +158,10 @@ static Bytes encode(int map, const Bytes& bg, int step)
             int hits=0;
             if (x<w) for (int j=y; j<std::min(h,y+step); ++j)
                 for (int k=x;k<x+dx;++k) {
+                    if (IceSurface::floorOnly(map)) {
+                        hits += canyon(map,k,j);
+                        continue;
+                    }
                     int tile = j/128*bg[0]+k/128;
                     if (map == 8) {
                         // Only the western two columns contain submerged pipes.
@@ -118,11 +179,11 @@ static Bytes encode(int map, const Bytes& bg, int step)
                     hits+=floorPixel(map,k,j,c&31,(c>>5)&31,(c>>10)&31);
                 }
             // Avoid even a partial cell of overdraw on the rusty bucket.
-            if (IceSurface::fishing(map) ? hits==dx*step : hits*2>dx*step) {
+            if (strict ? hits==dx*step : hits*2>dx*step) {
                 if (start<0) start=x;
             } else if (start>=0) {
                 if (x-start>=12) {
-                    if (!IceSurface::fishing(map) && !row.empty() && row.back()*dx+4>=start) row.pop_back();
+                    if (!strict && !row.empty() && row.back()*dx+4>=start) row.pop_back();
                     else row.push_back(start/dx);
                     row.push_back(x/dx);
                 }

@@ -17,80 +17,6 @@ namespace
     static_assert(sizeof(SHADOW_PARTS) == 2560);
     Entity* owners[10];
     DigimonType types[10];
-    bool playerOnly;
-
-    struct Ray
-    {
-        int x, z, strength;
-    };
-
-    Ray light()
-    {
-        int peak = 0;
-        int x = 0, z = 0;
-        for (const auto& l : LIGHT_DATA) {
-            int energy = l.r + 2 * l.g + l.b;
-            if (l.y <= 0 || energy <= peak) continue;
-            peak = energy;
-            x = (l.x * 256) / l.y;
-            z = (l.z * 256) / l.y;
-        }
-        // Art direction for light rigs that project directly behind the actor.
-        // Keep the vertical fill compact and preserve the jungle's leftward cast.
-        if (abs(x) + abs(z) < 96) x = 128;
-        if (CURRENT_SCREEN == 11 || CURRENT_SCREEN == 12) x = -200;
-        if (CURRENT_SCREEN == 6 || CURRENT_SCREEN == 8) x = 160;
-        if (x == 0 && z == 124) x = 192; // File City outdoor lighting
-        return {max(-288, min(x, 288)), max(-256, min(z, 256)), min(56, 24 + (peak >> 4))};
-    }
-
-    struct Span
-    {
-        int16_t left = 1024;
-        int16_t right = -1024;
-    };
-
-    // Preserve a gap between legs or an outstretched arm and torso. If a
-    // third interval arrives, join it to the nearer of the two existing ones.
-    struct Row
-    {
-        Span a, b;
-        void include(int l, int r)
-        {
-            if (l > a.right + 1 && b.left == 1024 && a.left != 1024) {
-                b = {static_cast<int16_t>(l), static_cast<int16_t>(r)};
-                return;
-            }
-            if (r < a.left - 1 && b.left == 1024) {
-                b = a;
-                a = {static_cast<int16_t>(l), static_cast<int16_t>(r)};
-                return;
-            }
-            auto& near = b.left != 1024 && l - a.right > b.left - r ? b : a;
-            near.left = min(near.left, l);
-            near.right = max(near.right, r);
-            if (a.right + 1 >= b.left) {
-                a.left = min(a.left, b.left);
-                a.right = max(a.right, b.right);
-                b = {};
-            }
-        }
-    };
-
-    constexpr int half = 40;
-
-    // Merge overlaps before submission so joints only darken once.
-    void cover(Row* rows, int x, int y, int w, int h)
-    {
-        int start = max(0, y - h);
-        int end = min(2 * half, y + h);
-        int slope = (w << 7) / h;
-        for (int j = start; j < end; ++j) {
-            int taper = max(0, abs(2 * (j - y) + 1) - h);
-            int r = w - ((slope * taper) >> 8);
-            rows[j].include(x - r, x + r);
-        }
-    }
 
     uint32_t pair(int x, int y)
     {
@@ -100,22 +26,6 @@ namespace
 
 namespace TerrainShadow
 {
-    void beginFrame()
-    {
-        // The five-actor Ice Sanctuary room exceeded three refreshes. Use
-        // renderDigimon's visibility rule once, before either draw path runs.
-        // In crowds keep the player's cast and the usual reflections or blobs
-        // for everyone else. Never change detail in response to frame timing.
-        playerOnly = false;
-        if (GAME_STATE != 0 || (POLLED_INPUT & InputButtons::BUTTON_R2)) return;
-        int visible = 0;
-        for (auto* actor : ENTITY_TABLE.table) {
-            if (!actor) continue;
-            if (actor->isOnMap == 2 || (actor->isOnMap && actor->isOnScreen)) ++visible;
-        }
-        playerOnly = visible >= 4;
-    }
-
     void measure(int instanceId, Entity& entity)
     {
         if (instanceId < 0 || instanceId >= 10) return;
@@ -127,21 +37,7 @@ namespace TerrainShadow
             center = {};
             auto* mesh = entity.posData[i].obj.tmd;
             if (!mesh || !mesh->n_vert) continue;
-            auto* points = reinterpret_cast<const SVector*>(mesh->vert_top);
-            auto lo = points[0], hi = points[0];
-            for (unsigned j = 1; j < mesh->n_vert; ++j) {
-                const auto& p = points[j];
-                lo.x = min(lo.x, p.x);
-                lo.y = min(lo.y, p.y);
-                lo.z = min(lo.z, p.z);
-                hi.x = max(hi.x, p.x);
-                hi.y = max(hi.y, p.y);
-                hi.z = max(hi.z, p.z);
-            }
-            center.x = (lo.x + hi.x) / 2;
-            center.y = (lo.y + hi.y) / 2;
-            center.z = (lo.z + hi.z) / 2;
-            center.pad = (hi.x - lo.x + hi.y - lo.y + hi.z - lo.z) / 6;
+            measurePart(*mesh, center, instanceId < 2);
         }
     }
 
@@ -149,45 +45,81 @@ namespace TerrainShadow
     {
         if (GAME_STATE != 0 || (POLLED_INPUT & InputButtons::BUTTON_R2) || entity.flatSprite != 0xFF)
             return false;
-        if (playerOnly && &entity != ENTITY_TABLE.tamer) return false;
+        int detail = &entity == ENTITY_TABLE.tamer ? 8 :
+                     &entity == ENTITY_TABLE.partner ? light.detail : light.npcDetail;
+        // The legacy blob ignores ledges. Suppress it when no projected
+        // coverage is available on a masked Canyon floor.
+        bool omitBlob = IceSurface::floorOnly(CURRENT_SCREEN);
+        // Five actors can exceed one field frame through draw 56 on entry.
+        // Keep the reflection or blob until the three-second counter saturates.
+        if (!detail || light.age <= 2 || (light.visible >= 5 && light.age < 60)) return omitBlob;
         auto index = ENTITY_TABLE.getEntityIndex(&entity);
-        if (!index.has_value() || owners[*index] != &entity || types[*index] != entity.type) return false;
+        if (!index.has_value() || owners[*index] != &entity || types[*index] != entity.type) return omitBlob;
         auto* base = static_cast<uint32_t*>(libgs_GsGetWorkBase());
         auto* end = GS_WORK_BASES[ACTIVE_FRAMEBUFFER] + sizeof(GS_WORK_BASES[0]);
-        if (reinterpret_cast<uint8_t*>(base) > end - 4 * half * 16 - 1024) return false;
+        if (reinterpret_cast<uint8_t*>(base) > end - 4 * half * 48 - 1024) return omitBlob;
 
         const int footX = (anchor.x0 + anchor.x3) >> 1;
         const int footY = (anchor.y0 + anchor.y3) >> 1;
         const int floor = entity.posData->location.y;
-        const auto ray = light();
+        const auto& root = entity.posData->location;
+        Floor boundary[half * 2];
+        clipFloor(boundary, root, footY - half, footX);
+        bool shore = IceSurface::fishing(CURRENT_SCREEN) || CURRENT_SCREEN == 5 ||
+                     CURRENT_SCREEN == 11 || CURRENT_SCREEN == 12;
+        int strength = light.strength * detail / 8;
+        if (!shore && IceSurface::reflective(footX, footY)) strength = (strength * 3) / 4;
         auto& view = libgs_REFERENCE_MATRIX;
         int pitch = max(abs(view.m10), abs(view.m12)) + (min(abs(view.m10), abs(view.m12)) >> 1);
-        Row rows[half * 2];
+        bool split = light.visible < 4 && light.detail >= 5;
+        int minimum = light.visible >= 5 ? 35 : light.visible >= 4 ? 26 : 1;
+        Silhouette shadow;
         int count = min(limit, getDigimonData(entity.type)->boneCount);
         for (int i = 0; i < count; ++i) {
             auto& center = SHADOW_PARTS[*index][i].center;
-            if (!center.pad) continue;
+            uint16_t shape = center.pad;
+            int radius = shape & 511;
+            if (radius < minimum) continue;
             auto& world = entity.posData[i].posMatrix.work;
-            Vector p;
-            libgte_ApplyMatrix(&world, &center, &p);
-            int height = max(0, floor - world.t[1] - p.y);
-            int x = world.t[0] + p.x + ((height * ray.x) >> 8);
-            int z = world.t[2] + p.z + ((height * ray.z) >> 8);
-            auto screen = getMapPosition(x, floor, z);
-            if (screen.depth <= 0) continue;
-            int w = min(24, 1 + center.pad * static_cast<int>(VIEWPORT_DISTANCE) / screen.depth);
-            int h = max(1, (w * pitch + 2048) >> 12);
-            if (abs(screen.screenX - footX) <= 80)
-                cover(rows, screen.screenX, screen.screenY - footY + half, w, h);
+            int offset = split ? (shape >> 11) * 4 : 0;
+            int axis = (shape >> 9) & 3;
+            // A split part uses narrower samples, tapering toward the tip.
+            // Transform both through the current pose before floor projection.
+            radius -= offset >> 1;
+            for (int j = 0; j <= (offset != 0); ++j) {
+                alignas(4) SVector sample = center;
+                if (offset) {
+                    int direction = center[axis] < 0 ? -offset : offset;
+                    sample[axis] += j ? direction : -direction;
+                    if (j) radius -= radius / 6;
+                }
+                Vector p;
+                libgte_ApplyMatrix(&world, &sample, &p);
+                int height = max(0, floor - world.t[1] - p.y);
+                // High and outlying meshes contribute progressively less than
+                // grounded parts. This keeps extended wings from painting a disk.
+                int x = world.t[0] + p.x;
+                int z = world.t[2] + p.z;
+                int reach = max(abs(x - root.x), abs(z - root.z));
+                int weight = 256 - (max(0, height - 80) >> 1) - (max(0, reach - 100) >> 1);
+                int opacity = (strength * weight) >> 8;
+                if (opacity < 8) continue;
+                x += (height * light.x) >> 8;
+                z += (height * light.z) >> 8;
+                auto screen = getMapPosition(x, floor, z);
+                if (screen.depth <= 0) continue;
+                int w = min(24, 1 + radius * static_cast<int>(VIEWPORT_DISTANCE) / screen.depth);
+                w = max(1, (w * (256 + weight) + 256) >> 9);
+                int h = max(1, (w * pitch + 2048) >> 12);
+                if (abs(screen.screenX - footX) <= 80)
+                    shadow.cover(screen.screenX, screen.screenY - footY + half, w, h, opacity);
+            }
         }
 
-        bool shore = IceSurface::fishing(CURRENT_SCREEN) || CURRENT_SCREEN == 5 ||
-                     CURRENT_SCREEN == 11 || CURRENT_SCREEN == 12;
-        int strength = ray.strength;
-        if (!shore && IceSurface::reflective(footX, footY)) strength = (strength * 2) / 3;
+        if (split && &entity == ENTITY_TABLE.partner) shadow.keepBody();
 
         // Stay within the command FIFO even during heavy drawing. Each link
-        // holds up to three separate rows and restores the standard shadow page.
+        // holds a soft edge, core and soft edge and restores the standard shadow page.
         auto* bucket = ACTIVE_ORDERING_TABLE->origin + (mirror ? 127 : 4093);
         uint32_t* out = base;
         auto flush = [&]() {
@@ -196,13 +128,13 @@ namespace TerrainShadow
             libgpu_AddPrim(bucket, base);
             base = out;
         };
-        for (int i = 0; i < 4 * half; ++i) {
-            auto& row = rows[i / 2];
-            auto span = i % 2 ? row.b : row.a;
-            int l = span.left;
-            int r = span.right;
+        for (int i = shadow.begin; i < shadow.end; ++i) {
+            auto& span = shadow.spans[i];
+            if (!span.opacity) continue;
+            int l = max(span.left, boundary[i >> 1].left);
+            int r = min(span.right, boundary[i >> 1].right);
             if (l >= r) continue;
-            int y = footY + i / 2 - half;
+            int y = footY + (i >> 1) - half;
             if (shore) {
                 int dx = MAP_WIDTH * 64;
                 auto water = IceSurface::span(footX + dx, y + MAP_HEIGHT * 64, l + dx, r + dx);
@@ -212,16 +144,22 @@ namespace TerrainShadow
                 }
                 if (l >= r) continue;
             }
-            if (out == base) {
-                ++out;
-                *out++ = 0xE1000040;
+            ++out;
+            *out++ = 0xE1000040;
+            auto strip = [&](int x, int width, int tone) {
+                *out++ = 0x62000000 | tone * 0x010101;
+                *out++ = pair(x, y);
+                *out++ = pair(width, 1);
+            };
+            int width = r - l;
+            int edge = (width >= 3) + (width >= 8) + (width >= 13);
+            if (edge) {
+                strip(l, edge, span.opacity >> 1);
+                strip(r - edge, edge, span.opacity >> 1);
             }
-            *out++ = 0x62000000 | strength * 0x010101;
-            *out++ = pair(l, y);
-            *out++ = pair(r - l, 1);
-            if (out == base + 11) flush();
+            strip(l + edge, width - 2 * edge, span.opacity);
+            flush();
         }
-        if (out != base) flush();
         libgs_GsSetWorkBase(out);
         return true;
     }
