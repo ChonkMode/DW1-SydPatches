@@ -11,6 +11,7 @@
 #include "Math.hpp"
 #include "Matrix.hpp"
 #include "Sound.hpp"
+#include "TerrainShadow.hpp"
 #include "extern/dw1.hpp"
 #include "extern/libapi.hpp"
 #include "extern/libgpu.hpp"
@@ -611,8 +612,8 @@ extern "C"
         prim->r0 = 0x30;
         prim->g0 = 0x30;
         prim->b0 = 0x30;
-        IceReflection::shadow(entity, prim);
         libgs_GsSetWorkBase(prim + 1);
+        IceReflection::shadow(entity, prim);
 
         // vanilla creates some more SVectors here, based on loc, height and radius, but the function it gets passed to
         // is a no-op, so let's just skip it here
@@ -741,6 +742,7 @@ extern "C"
             posData->obj.coord2 = base;
         }
 
+        TerrainShadow::measure(instanceId, *entity);
         auto* rootPosData     = &entity->posData[0];
         rootPosData->rotation = {};
         rootPosData->location = {};

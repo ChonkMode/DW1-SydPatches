@@ -87,6 +87,7 @@ NAMING_DATA:
 .org 0x80123860
 .area 0x80124c0c-.
   .importobj "compiled/GameData.lib"
+  .importobj "compiled/TerrainShadow.lib"
 
   .notice "Empty space left: " + (0x80124c0c-.) + " bytes"
   .fill 0x80124c0c-.
@@ -139,6 +140,8 @@ NAMING_DATA:
 ; override vanilla attack objects, poop data
 .org 0x80137a24
 .area 0x80138460-.
+SHADOW_PARTS:
+  .skip 2560
 
   .notice "Empty space left: " + (0x80138460-.) + " bytes"
 .endarea

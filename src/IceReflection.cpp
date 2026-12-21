@@ -4,6 +4,7 @@
 #include "Helper.hpp"
 #include "IceSurface.hpp"
 #include "Math.hpp"
+#include "TerrainShadow.hpp"
 #include "extern/libgs.hpp"
 
 namespace
@@ -25,6 +26,7 @@ namespace
         int x, y, height;
         POLY_FT4* shadow;
         int16_t radius;
+        Entity* entity;
     };
 
     Foot actors[ENTITY_TABLE.table.size()];
@@ -214,6 +216,7 @@ namespace IceReflection
 
     void begin()
     {
+        TerrainShadow::beginFrame();
         reflected  = false;
         collecting = onIceMap() && GAME_STATE <= 3 && !(POLLED_INPUT & InputButtons::BUTTON_L2);
         if (!collecting) return;
@@ -282,11 +285,11 @@ namespace IceReflection
                 --i;
             }
             int radius = min(32, max(18, rows + 6));
-            actors[i] = {x, y, rows, prim, static_cast<int16_t>(radius)};
+            actors[i] = {x, y, rows, prim, static_cast<int16_t>(radius), entity};
         }
         else if (collecting && !entity && itemCount < 10)
             items[itemCount++] = prim;
-        else
+        else if (!entity || !TerrainShadow::draw(*entity, *prim, false))
             libgpu_AddPrim(ACTIVE_ORDERING_TABLE->origin + 0xFFD, prim);
     }
 
@@ -322,6 +325,7 @@ namespace IceReflection
         reflected = use;
         for (int i = 0; i < actorCount; ++i) {
             const auto& foot = actors[i];
+            bool projected = TerrainShadow::draw(*foot.entity, *foot.shadow, use);
             if (use) {
                 if (IceSurface::reflective(foot.x, foot.y)) {
                     if (reflect(foot)) continue;
@@ -331,7 +335,7 @@ namespace IceReflection
                     reflect(foot);
                 }
             }
-            libgpu_AddPrim(ot + (use ? backdrop - 1 : 0xFFD), foot.shadow);
+            if (!projected) libgpu_AddPrim(ot + (use ? backdrop - 1 : 0xFFD), foot.shadow);
         }
         if (use) {
             // MAYO06 object 38 covers the submerged part of the summoned

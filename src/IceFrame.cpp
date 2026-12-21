@@ -16,7 +16,7 @@ namespace IceReflection
     void waitForFrame()
     {
         static uint32_t previousBlank, previousTime;
-        const bool field = onIceMap() && GAME_STATE == 0;
+        const bool field = GAME_STATE == 0;
         uint32_t ready = field ? getTimestamp() : 0;
         libetc_vsync(3);
         if (!field) {
@@ -24,8 +24,11 @@ namespace IceReflection
             return;
         }
         uint32_t blank = libetc_vsync(-1);
-        if (!previousTime || stats.enabled != reflected) {
-            stats = {reflected, 0, 0, 0};
+        // Report requested settings even on maps without reflective pixels.
+        uint32_t mode = (POLLED_INPUT & InputButtons::BUTTON_R2 ? 0 : 1) |
+                        (POLLED_INPUT & InputButtons::BUTTON_L2 ? 0 : 2);
+        if (!previousTime || stats.enabled != mode) {
+            stats = {mode, 0, 0, 0};
         }
         else {
             ++stats.intervals;
