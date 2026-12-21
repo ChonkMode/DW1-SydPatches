@@ -21,6 +21,7 @@ namespace TerrainShadow
         int end = 0;
 
         void cover(int x, int y, int w, int h, int opacity);
+        void joinLimbs();
         void keepBody();
     };
     struct Floor

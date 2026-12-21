@@ -50,7 +50,7 @@ namespace TerrainShadow
     {
         // Where the grid and the visible bridge disagree, intersect only
         // with the continuous interval nearest the current set of feet.
-        if (IceSurface::floorOnly(CURRENT_SCREEN)) {
+        if (IceSurface::interior() == IceSurface::Material::Dry) {
             int dx = MAP_WIDTH * 64;
             for (int i = 0; i < half * 2;) {
                 int y = top + i + MAP_HEIGHT * 64;

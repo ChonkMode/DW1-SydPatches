@@ -330,7 +330,7 @@ namespace IceReflection
                 if (IceSurface::reflective(foot.x, foot.y)) {
                     if (reflect(foot)) continue;
                 }
-                else if (lake || CURRENT_SCREEN == 5 || CURRENT_SCREEN == 11 || CURRENT_SCREEN == 12) {
+                else if (IceSurface::interior() == IceSurface::Material::Water) {
                     // Keep the shadow on land and reflect only the part reaching water.
                     reflect(foot);
                 }

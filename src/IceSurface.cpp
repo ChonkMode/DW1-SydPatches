@@ -10,15 +10,32 @@ namespace IceSurface
     static uint8_t data[capacity];
     static uint16_t index[224];
     static int loaded = -1;
+    // Two bits per map. Compile the same material rules as the mask builder
+    // once, without duplicating a map list at every rendering call site.
+    static constexpr auto materials = [] {
+        dtl::array<uint8_t, 64> table{};
+        for (int id = 0; id < 256; ++id)
+            table[id / 4] |= static_cast<int>(maskMaterial(id)) << (2 * (id % 4));
+        return table;
+    }();
+
+    static Material lookup(uint8_t id)
+    {
+        return static_cast<Material>((materials[id >> 2] >> (2 * (id & 3))) & 3);
+    }
+
+    Material interior() { return lookup(CURRENT_SCREEN); }
+
+    static bool mirrors(Material m) { return m == Material::Ice || m == Material::Water; }
 
     // The loader already checked the map list and the span table. Until
     // both are ready, leave the original draw order and shadows in place.
-    bool active() { return loaded == CURRENT_SCREEN && !floorOnly(loaded); }
+    bool active() { return loaded == CURRENT_SCREEN && mirrors(interior()); }
 
     void load(int id, const unsigned char* src, bool background)
     {
         if (!background) loaded = -1;
-        if (!supported(id) || inBackground(id) != background) return;
+        if (lookup(id) == Material::Blocked || inBackground(id) != background) return;
         int length = src[0] + 256 * src[1];
         if (length < 6 || length > static_cast<int>(sizeof(data)) || src[2] < 4 || !src[3]) return;
         memcpy(data, src, length);
@@ -77,11 +94,14 @@ namespace IceSurface
         return n;
     }
 
-    bool reflective(int x, int y)
+    Material materialAt(int x, int y)
     {
-        if (floorOnly(CURRENT_SCREEN)) return false;
         x += MAP_WIDTH * 64;
         y += MAP_HEIGHT * 64;
-        return span(x, y, x, x + 1).right != 0;
+        auto covered = interior();
+        if (span(x, y, x, x + 1).right) return covered;
+        return covered == Material::Dry ? Material::Blocked : Material::Dry;
     }
+
+    bool reflective(int x, int y) { return mirrors(materialAt(x, y)); }
 } // namespace IceSurface

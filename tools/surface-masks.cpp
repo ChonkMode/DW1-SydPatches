@@ -96,6 +96,8 @@ static bool canyon(int map, int x, int y)
            inside(lower,x,y) || inside(south,x,y) || inside(exit,x,y);
 }
 
+#include "floor-outlines.inc"
+
 static bool floorPixel(int id, int x, int y, int r, int g, int b)
 {
     switch (id) {
@@ -144,13 +146,14 @@ static bool floorPixel(int id, int x, int y, int r, int g, int b)
 
 // Four-pixel X units except the 1024-wide shore, which needs eight.
 // Repeated rows share a single span list. Omit isolated palette noise.
-static Bytes encode(int map, const Bytes& bg, int step)
+static Bytes encode(int map, const Bytes& bg, int w, int h, int step)
 {
-    const int w=bg[0]*128, h=(map==8 ? 5 : bg[2])*128, dx=w>=1024 ? 8 : 4;
+    const int dx=w>=1024 ? 8 : 4;
     Bytes result{0,0,(unsigned char)step,(unsigned char)dx}, prev;
     int last=-1;
     bool any = false;
-    const bool strict = IceSurface::fishing(map) || IceSurface::floorOnly(map);
+    const bool dry = IceSurface::maskMaterial(map) == IceSurface::Material::Dry;
+    const bool strict = IceSurface::fishing(map) || dry;
     for (int y=0;y<h;y+=step) {
         Bytes row;
         int start=-1;
@@ -158,8 +161,9 @@ static Bytes encode(int map, const Bytes& bg, int step)
             int hits=0;
             if (x<w) for (int j=y; j<std::min(h,y+step); ++j)
                 for (int k=x;k<x+dx;++k) {
-                    if (IceSurface::floorOnly(map)) {
-                        hits += canyon(map,k,j);
+                    if (dry) {
+                        hits += (map == 36 || map == 39 || map == 127 || map == 129)
+                            ? canyon(map,k,j) : receivingFloor(map,k,j);
                         continue;
                     }
                     int tile = j/128*bg[0]+k/128;
@@ -210,13 +214,26 @@ int main()
         char name[11]{}, tfs[96], path[96];
         exe.seekg(0x992d4+16*id);exe.read(name,10);
         std::snprintf(tfs,sizeof tfs,"work/DIGIMON/MAP/MAP%d/%s.TFS",id/15+1,name);
-        std::snprintf(path,sizeof path,"work/DIGIMON/MAP/MAP%d/%s.%s",id/15+1,name,
-                      IceSurface::inBackground(id)?"TFS":"MAP");
-        auto bg=read(tfs), data=read(path);
-        if (bg.size() < 8 || data.empty()) return 1;
-        if (id == 8 && (bg[0] != 6 || bg[2] != 4)) return 1;
-        const int tiles = id == 8 ? 23 : bg[0]*bg[2];
+        std::snprintf(path,sizeof path,"work/DIGIMON/MAP/MAP%d/%s.MAP",id/15+1,name);
+        auto bg=read(tfs), map=read(path);
+        if (bg.size() < 8 || map.empty()) return 1;
+
+        // setupMap walks the MAP tile grid, skipping -1 entries. MAYO10 is
+        // sparse and YAKA17 has transposed TFS dimensions (4x5 vs 5x4).
+        auto word = [&](size_t i) {
+            return map.at(i) | map.at(i+1)<<8 | map.at(i+2)<<16 | unsigned(map.at(i+3))<<24;
+        };
+        auto setup = word(0);
+        auto width = word(setup + 144), height = word(setup + 148);
+        if (!width || !height || width > 15 || height > 7) return 1;
+        unsigned tiles = 0;
+        for (unsigned i = 0; i < width*height; ++i)
+            if (word(setup + 152 + 4*i) != 0xffffffffu) ++tiles;
         if (bg.size() != 8u + bg[4]*512u + tiles*16388u) return 1;
+        if (id == 8 && (bg[0] != 6 || bg[2] != 4 || tiles != 23)) return 1;
+        const bool background = IceSurface::inBackground(id);
+        const auto& data = background ? bg : map;
+        const char* output = background ? tfs : path;
         // MAYO05 uses bit 15 on nonblack day and night colors. When the
         // dimmed map writes that bit, mask testing rejects the subsequent
         // reflection. All 48 sprites sharing this CLUT are opaque. Leave
@@ -234,9 +251,9 @@ int main()
         auto room=std::min<size_t>(IceSurface::capacity,(-data.size())&2047);
         bool done=false;
         for (int step : {4,6,8,10,12}) {
-            auto rows=encode(id,bg,step);
+            auto rows=encode(id,bg,width*128,height*128,step);
             if (rows.size() > room || rows.empty()) continue;
-            std::ofstream f(path,std::ios::binary|std::ios::app);
+            std::ofstream f(output,std::ios::binary|std::ios::app);
             f.write(reinterpret_cast<const char*>(rows.data()),rows.size());
             f.close();
             if(!f) return 1;
@@ -244,6 +261,6 @@ int main()
             done=true;
             break;
         }
-        if(!done) {std::fprintf(stderr,"Mask does not fit %s (%zu)\n",path,room);return 1;}
+        if(!done) {std::fprintf(stderr,"Mask does not fit %s (%zu)\n",output,room);return 1;}
     }
 }

@@ -6,22 +6,34 @@ namespace IceSurface
     [[gnu::always_inline]]
     constexpr bool fishing(int id) { return id == 6 || id == 8; }
 
-    [[gnu::always_inline]]
-    constexpr bool floorOnly(int id) { return id == 36 || id == 39 || id == 127 || id == 129; }
+    // A map stores one set of intervals. Dry outlines exclude everything
+    // beyond their edges. Water and ice are patches in ordinary terrain.
+    enum class Material : unsigned char { Blocked, Dry, Ice, Water };
 
-    constexpr bool supported(int id)
+    constexpr Material maskMaterial(int id)
     {
-        return floorOnly(id) || fishing(id) || id == 5 || id == 11 || id == 12 || id == 92 || id == 94 || (id >= 97 && id <= 104) ||
-               (id >= 132 && id <= 137) || (id >= 158 && id <= 162) || id == 235;
+        if (fishing(id) || id == 5 || id == 11 || id == 12) return Material::Water;
+        if (id == 92 || id == 94 || (id >= 97 && id <= 104) || (id >= 132 && id <= 137) ||
+            (id >= 158 && id <= 162) || id == 235) return Material::Ice;
+        if (id == 9 || id == 10 || id == 36 || id == 39 || (id >= 51 && id <= 60) ||
+            (id >= 62 && id <= 64) || id == 127 || id == 129 || id == 166 || id == 167 ||
+            id == 210 || id == 212 || id == 219 || id == 222 || id == 224 || id == 225 ||
+            (id >= 229 && id <= 232) || (id >= 247 && id <= 249) || id == 253 || id == 254)
+            return Material::Dry;
+        return Material::Blocked;
     }
+
+    constexpr bool supported(int id) { return maskMaterial(id) != Material::Blocked; }
 
     constexpr bool inBackground(int id)
     {
-        return id == 5 || id == 12 || (id >= 97 && id <= 104) || id == 136 || id >= 158;
+        return id == 5 || id == 12 || (id >= 51 && id <= 64) || (id >= 97 && id <= 104) || id == 136 || id >= 158;
     }
 
     constexpr int capacity = 1344;
     void load(int id, const unsigned char* data, bool background);
+    Material interior();
+    Material materialAt(int x, int y);
     bool active();
 
     struct Region

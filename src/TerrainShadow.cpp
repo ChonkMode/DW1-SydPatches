@@ -48,8 +48,9 @@ namespace TerrainShadow
         int detail = &entity == ENTITY_TABLE.tamer ? 8 :
                      &entity == ENTITY_TABLE.partner ? light.detail : light.npcDetail;
         // The legacy blob ignores ledges. Suppress it when no projected
-        // coverage is available on a masked Canyon floor.
-        bool omitBlob = IceSurface::floorOnly(CURRENT_SCREEN);
+        // coverage is available on an outlined floor.
+        auto material = IceSurface::interior();
+        bool omitBlob = material == IceSurface::Material::Dry;
         // Five actors can exceed one field frame through draw 56 on entry.
         // Keep the reflection or blob until the three-second counter saturates.
         if (!detail || light.age <= 2 || (light.visible >= 5 && light.age < 60)) return omitBlob;
@@ -65,10 +66,10 @@ namespace TerrainShadow
         const auto& root = entity.posData->location;
         Floor boundary[half * 2];
         clipFloor(boundary, root, footY - half, footX);
-        bool shore = IceSurface::fishing(CURRENT_SCREEN) || CURRENT_SCREEN == 5 ||
-                     CURRENT_SCREEN == 11 || CURRENT_SCREEN == 12;
+        bool shore = material == IceSurface::Material::Water;
         int strength = light.strength * detail / 8;
-        if (!shore && IceSurface::reflective(footX, footY)) strength = (strength * 3) / 4;
+        if (material == IceSurface::Material::Ice && IceSurface::reflective(footX, footY))
+            strength = (strength * 3) / 4;
         auto& view = libgs_REFERENCE_MATRIX;
         int pitch = max(abs(view.m10), abs(view.m12)) + (min(abs(view.m10), abs(view.m12)) >> 1);
         bool split = light.visible < 4 && light.detail >= 5;
@@ -116,7 +117,27 @@ namespace TerrainShadow
             }
         }
 
-        if (split && &entity == ENTITY_TABLE.partner) shadow.keepBody();
+        if (split && *index < 2) {
+            if (*index == 0) shadow.joinLimbs();
+            shadow.keepBody();
+        }
+
+        // Rows of a separate platform can be closest to the same X but
+        // disconnected from the feet. Stop at the first break on each side.
+        if (omitBlob) {
+            for (int i = half; 2 * i > shadow.begin; --i) {
+                if (boundary[i-1].left >= boundary[i].right || boundary[i].left >= boundary[i-1].right) {
+                    shadow.begin = 2 * i;
+                    break;
+                }
+            }
+            for (int i = half + 1; 2 * i < shadow.end; ++i) {
+                if (boundary[i-1].left >= boundary[i].right || boundary[i].left >= boundary[i-1].right) {
+                    shadow.end = 2 * i;
+                    break;
+                }
+            }
+        }
 
         // Stay within the command FIFO even during heavy drawing. Each link
         // holds a soft edge, core and soft edge and restores the standard shadow page.
