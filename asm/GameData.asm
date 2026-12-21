@@ -116,6 +116,7 @@ NAMING_DATA:
 ; override condition bubble data, some file paths
 .org 0x8012cb8c
 .area 0x8012ceb4-.
+  .importobj "compiled/TerrainMaterial.lib"
 
   .notice "Empty space left: " + (0x8012ceb4-.) + " bytes"
   .fill 0x8012ceb4-.

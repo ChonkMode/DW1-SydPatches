@@ -58,37 +58,26 @@ namespace TerrainShadow
         }
     }
 
-    // On steep light angles the player's joints can separate in projection.
-    // Join each interval to a nearby one above it, across at most three
-    // missing rows. Insert narrow links before any receiver clipping.
-    void Silhouette::joinLimbs()
+    // Sweep the footprint along a projected bone. Adjacent rows share a
+    // section of the centerline, even when the bone is nearly horizontal.
+    // The wider mesh ends provide the rounded caps.
+    void Silhouette::sweep(const Joint& a, const Joint& b)
     {
-        for (int i = begin + 2; i < end; ++i) {
-            auto part = spans[i];
-            if (!part.opacity) continue;
-            int row = i & ~1;
-            for (int j = row - 2; j >= begin && j >= row - 8; j -= 2) {
-                // Two occupied spans leave no room for a vertical link.
-                // Allow two extra pixels only on that adjacent row.
-                int gap = j == row - 2 && spans[j+1].opacity ? 8 : 6;
-                int x = 0, shade = 0;
-                for (int k = j; k < j + 2; ++k) {
-                    auto& above = spans[k];
-                    if (!above.opacity) continue;
-                    int l = max(part.left, above.left);
-                    int r = min(part.right, above.right);
-                    if (l - r >= gap) continue;
-                    gap = l - r;
-                    x = (l + r) >> 1;
-                    shade = min(part.opacity, above.opacity);
-                }
-                if (!shade) continue;
-                if (j == row - 2 && gap <= 0) break;
-                int radius = gap > 0 ? 3 + (gap > 5) : min(5, 3 - (gap >> 2));
-                for (int k = j+2; k < row || (k == row && j == row-2); k += 2)
-                    include(spans[k], spans[k+1], x - radius, x + radius, shade);
-                break;
-            }
+        int dy = b.y - a.y;
+        int dx = b.x - a.x;
+        int slope = dy ? dx * 256 / dy : 0;
+        int w = max(3, (min(a.w, b.w) * 3 + 2) >> 2);
+        int h = (min(a.h, b.h) * 3 + 3) >> 2;
+        int first = max(0, min(a.y, b.y) - h);
+        int last = min(2 * half, max(a.y, b.y) + h);
+        int shade = (a.opacity + b.opacity) >> 1;
+        int left = min(a.x, b.x), right = max(a.x, b.x);
+        int x = a.x * 256 + slope * (first - a.y) + (slope >> 1);
+        int reach = dy ? abs(slope) * h : abs(dx) * 256;
+        for (int i = first; i < last; ++i, x += slope) {
+            int l = max(left, (x - reach) >> 8);
+            int r = min(right, (x + reach) >> 8);
+            include(spans[2*i], spans[2*i+1], l - w, r + w, shade);
         }
     }
 

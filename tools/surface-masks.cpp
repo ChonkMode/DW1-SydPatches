@@ -98,6 +98,29 @@ static bool canyon(int map, int x, int y)
 
 #include "floor-outlines.inc"
 
+// Classify cell centers only for the floor finish. These bounds never
+// authorize an extra pixel of shadow outside the strict receiver outline.
+static bool carpet(int map, int x, int y)
+{
+    static constexpr Vertex stairs[] = {
+        {351,126},{416,126},{427,390},{446,565},{320,565},{338,390},
+    };
+    static constexpr Vertex hall[] = {{99,327},{243,296},{500,448},{295,550}};
+    static constexpr Vertex hearth[] = {{205,310},{418,310},{472,481},{141,481}};
+    static constexpr Vertex side[] = {{155,357},{407,302},{495,423},{191,505}};
+    switch (map) {
+        case 52: case 53: return inside(stairs,x,y);
+        case 55: return inside(hall,x,y);
+        case 59: return inside(hearth,x,y);
+        case 62: {
+            double u = (x - 374) / 130.0, v = (y - 420) / 79.0;
+            return u*u + v*v <= 1;
+        }
+        case 63: return inside(side,x,y);
+        default: return false;
+    }
+}
+
 static bool floorPixel(int id, int x, int y, int r, int g, int b)
 {
     switch (id) {
@@ -202,7 +225,21 @@ static Bytes encode(int map, const Bytes& bg, int w, int h, int step)
         }
     }
     if (!any) return {};
+    // Keep the span length and row index unchanged. The loader copies the
+    // optional footer into the remaining space of the same bounded cache.
     result[0]=result.size()&255; result[1]=result.size()>>8;
+    if (IceSurface::hasCarpet(map)) {
+        for (int y = 2; y < h; y += 4) {
+            int left = 0, right = 0;
+            for (int x = 2; x < w; x += 4) {
+                if (!carpet(map,x,y)) continue;
+                if (!right) left = x/4;
+                right = x/4 + 1;
+            }
+            result.push_back(left);
+            result.push_back(right);
+        }
+    }
     return result;
 }
 

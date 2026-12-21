@@ -10,6 +10,7 @@ namespace IceSurface
     static uint8_t data[capacity];
     static uint16_t index[224];
     static int loaded = -1;
+    const unsigned char* carpetRows;
     // Two bits per map. Compile the same material rules as the mask builder
     // once, without duplicating a map list at every rendering call site.
     static constexpr auto materials = [] {
@@ -34,11 +35,15 @@ namespace IceSurface
 
     void load(int id, const unsigned char* src, bool background)
     {
-        if (!background) loaded = -1;
+        if (!background) {
+            loaded = -1;
+            carpetRows = nullptr;
+        }
         if (lookup(id) == Material::Blocked || inBackground(id) != background) return;
         int length = src[0] + 256 * src[1];
-        if (length < 6 || length > static_cast<int>(sizeof(data)) || src[2] < 4 || !src[3]) return;
-        memcpy(data, src, length);
+        int extra = hasCarpet(id) ? MAP_HEIGHT * 64 : 0;
+        if (length < 6 || length + extra > capacity || src[2] < 4 || !src[3]) return;
+        memcpy(data, src, length + extra);
         int y = 0;
         for (int p = 4; p < length; p += data[p + 1] + 2) {
             if (p + 2 > length || p + 2 + data[p + 1] > length || (data[p + 1] & 1)) return;
@@ -47,7 +52,10 @@ namespace IceSurface
                 index[y++] = p;
             }
         }
-        if (y == (128 * MAP_HEIGHT + data[2] - 1) / data[2]) loaded = id;
+        if (y == (128 * MAP_HEIGHT + data[2] - 1) / data[2]) {
+            loaded = id;
+            carpetRows = extra ? data + length : nullptr;
+        }
     }
 
     // Choose the interval nearest the anchor, never bridge a gap.

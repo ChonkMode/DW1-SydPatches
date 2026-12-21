@@ -76,13 +76,18 @@ namespace TerrainShadow
         int minimum = light.visible >= 5 ? 35 : light.visible >= 4 ? 26 : 1;
         Silhouette shadow;
         int count = min(limit, getDigimonData(entity.type)->boneCount);
+        // The tamer has two root nodes, a torso, head, two three-part
+        // arms, an unmeshed pelvis and two three-part legs.
+        Joint joints[17];
+        bool player = split && entity.type == DigimonType::TAMER && count == 17;
         for (int i = 0; i < count; ++i) {
+            if (player) joints[i].opacity = 0;
             auto& center = SHADOW_PARTS[*index][i].center;
             uint16_t shape = center.pad;
             int radius = shape & 511;
             if (radius < minimum) continue;
             auto& world = entity.posData[i].posMatrix.work;
-            int offset = split ? (shape >> 11) * 4 : 0;
+            int offset = split && !player ? (shape >> 11) * 4 : 0;
             int axis = (shape >> 9) & 3;
             // A split part uses narrower samples, tapering toward the tip.
             // Transform both through the current pose before floor projection.
@@ -112,15 +117,25 @@ namespace TerrainShadow
                 int w = min(24, 1 + radius * static_cast<int>(VIEWPORT_DISTANCE) / screen.depth);
                 w = max(1, (w * (256 + weight) + 256) >> 9);
                 int h = max(1, (w * pitch + 2048) >> 12);
-                if (abs(screen.screenX - footX) <= 80)
-                    shadow.cover(screen.screenX, screen.screenY - footY + half, w, h, opacity);
+                int row = screen.screenY - footY + half;
+                if (abs(screen.screenX - footX) > 80) continue;
+                shadow.cover(screen.screenX, row, w, h, opacity);
+                if (player) {
+                    auto& joint = joints[i];
+                    joint.x = screen.screenX;
+                    joint.y = row;
+                    joint.w = w;
+                    joint.h = h;
+                    joint.opacity = opacity;
+                    int parent = DIGIMON_SKELETONS[0][i].parent;
+                    if (parent == 10) parent = 2; // Join thighs to the torso.
+                    if (parent >= 0 && parent < i && joints[parent].opacity)
+                        shadow.sweep(joints[parent], joint);
+                }
             }
         }
 
-        if (split && *index < 2) {
-            if (*index == 0) shadow.joinLimbs();
-            shadow.keepBody();
-        }
+        if (split && *index < 2) shadow.keepBody();
 
         // Rows of a separate platform can be closest to the same X but
         // disconnected from the feet. Stop at the first break on each side.
@@ -174,11 +189,13 @@ namespace TerrainShadow
             };
             int width = r - l;
             int edge = (width >= 3) + (width >= 8) + (width >= 13);
-            if (edge) {
-                strip(l, edge, span.opacity >> 1);
-                strip(r - edge, edge, span.opacity >> 1);
+            Strip tone{span.opacity, span.opacity >> 1, edge};
+            if (omitBlob) shadeFloor(tone, l, r, y);
+            if (tone.edge) {
+                strip(l, tone.edge, tone.rim);
+                strip(r - tone.edge, tone.edge, tone.rim);
             }
-            strip(l + edge, width - 2 * edge, span.opacity);
+            strip(l + tone.edge, width - 2 * tone.edge, tone.core);
             flush();
         }
         libgs_GsSetWorkBase(out);

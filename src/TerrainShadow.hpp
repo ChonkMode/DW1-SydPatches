@@ -13,6 +13,11 @@ namespace TerrainShadow
         int16_t opacity = 0;
         int score() const { return (right - left) * opacity; }
     };
+    struct Joint
+    {
+        int16_t x, y;
+        uint8_t w, h, opacity;
+    };
     struct Silhouette
     {
         // Two spans per row. The range is in span indices, always even.
@@ -21,7 +26,7 @@ namespace TerrainShadow
         int end = 0;
 
         void cover(int x, int y, int w, int h, int opacity);
-        void joinLimbs();
+        void sweep(const Joint& a, const Joint& b);
         void keepBody();
     };
     struct Floor
@@ -29,6 +34,12 @@ namespace TerrainShadow
         int16_t left = 1024;
         int16_t right = -1024;
     };
+    struct Strip
+    {
+        int core, rim, edge;
+    };
+    void shadeFloor(Strip& strip, int l, int r, int y);
+
     struct Light
     {
         int x, z, strength, detail, npcDetail, visible, age;
