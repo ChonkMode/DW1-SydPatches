@@ -77,14 +77,10 @@ namespace IceSurface
         return n;
     }
 
-    int coverage(int map, int x, int y)
+    bool reflective(int x, int y)
     {
-        if (map == 133 || map == 135) {
-            int amount = 32 + (snow(map, x, y) * 5 >> 2);
-            if (amount <= 32) return amount < 0 ? 0 : amount;
-            if (span(x, y, x, x + 1).right == 0) return 0;
-            return amount > 64 ? 64 : amount;
-        }
-        return span(x, y, x, x + 1).right ? 64 : 0;
+        x += MAP_WIDTH * 64;
+        y += MAP_HEIGHT * 64;
+        return span(x, y, x, x + 1).right != 0;
     }
 } // namespace IceSurface

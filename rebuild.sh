@@ -19,9 +19,6 @@ cp BUILD.XML ./work/BUILD.XML
 mv ./work/DIGIMON/ETCDAT/SYSTEM_W.TIM ./work/DIGIMON/STDDAT/SYSTEM_W.TIM
 
 mkdir -p compiled
-# Private crossing demo, applied only to the staged disc.
-c++ -std=c++17 -O2 tools/freezeland-snow.cpp -o compiled/freezeland-snow
-./compiled/freezeland-snow
 c++ -std=c++17 -O2 tools/surface-masks.cpp -o compiled/surface-masks
 ./compiled/surface-masks
 python3 -B tools/curling-reflections.py

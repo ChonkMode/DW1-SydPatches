@@ -10,11 +10,6 @@ extern "C" {
 
 namespace
 {
-    bool water(int x, int y)
-    {
-        return IceSurface::coverage(CURRENT_SCREEN, x + MAP_WIDTH * 64, y + MAP_HEIGHT * 64);
-    }
-
     uint32_t xy(int x, int y)
     {
         return static_cast<uint16_t>(x) | (static_cast<uint32_t>(y) << 16);
@@ -26,13 +21,15 @@ namespace
     // with world height and along the projected line away from the float.
     void contact(const Vector& tip, const Vector& bobber)
     {
-        int light = 48 - IceSurface::magnitude(bobber.y) / 2;
+        int light = 48 - abs(bobber.y) / 2;
         if (light <= 0) return;
         auto a = mirror(bobber);
         auto b = mirror(tip);
         if (a.depth <= 0 || b.depth <= 0) return;
         int dx = b.screenX - a.screenX, dy = b.screenY - a.screenY;
-        int length = IceSurface::mound(dx, dy, 0);
+        // Octagonal approximation of the projected line length.
+        int ax = abs(dx), ay = abs(dy);
+        int length = ax + ay - (min(ax, ay) * 5 >> 3);
         constexpr int reach = 120;
         if (length > reach) {
             dx = dx * reach / length;
@@ -43,7 +40,7 @@ namespace
         constexpr int shift = 6;
         int n = 0;
         for (; n <= (1 << shift); ++n) {
-            if (!water(a.screenX + ((dx * n) >> shift), a.screenY + ((dy * n) >> shift))) break;
+            if (!IceSurface::reflective(a.screenX + ((dx * n) >> shift), a.screenY + ((dy * n) >> shift))) break;
         }
         if (n <= 1) return;
         auto* p = static_cast<uint32_t*>(libgs_GsGetWorkBase());
@@ -71,7 +68,7 @@ extern "C" void drawFishingFloat(Vector* pos, SVector* rot, Vector* scale, const
     auto* end = GS_WORK_BASES[ACTIVE_FRAMEBUFFER] + sizeof(GS_WORK_BASES[0]);
     if (static_cast<void*>(q + 1) > end - 512) return;
     int y = getMapPosition(pos->x, 0, pos->z).screenY + 2;
-    if (!water((q->x0 + q->x1) / 2, y)) return;
+    if (!IceSurface::reflective((q->x0 + q->x1) / 2, y)) return;
     int bottom = y + (q->y3 - q->y0) * 2 / 3;
     auto* p = reinterpret_cast<uint32_t*>(q + 1);
     // The original 4-bit palette has opaque colors. Once all model

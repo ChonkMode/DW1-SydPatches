@@ -26,7 +26,7 @@ namespace
         int x = pos.screenX + DRAWING_OFFSET_X_COPY;
         int y = pos.screenY + DRAWING_OFFSET_Y_COPY;
         if (size < 1 || x + size <= 0 || x - size >= 320 || y + size <= 0 || y >= 240) return;
-        if (!IceSurface::coverage(136, pos.screenX + MAP_WIDTH * 64, pos.screenY + MAP_HEIGHT * 64)) return;
+        if (!IceSurface::reflective(pos.screenX, pos.screenY)) return;
 
         // The spiked stone uses the plain model until it plants itself.
         int type = stone.type == 3 && stone.state == 1 ? 0 : stone.type;

@@ -63,11 +63,11 @@ static bool floorPixel(int id, int x, int y, int r, int g, int b)
                          (y > 438 && y < 612 && x > 24 && x < 720);
         case 104: return y > 88 && y < 622 && std::abs(x-384) < 247+y/8;
         case 132: return y > 288 && r >= 19 && b >= r && g >= r && (b > r || y > 340);
-        case 133: return r >= 19 && b >= r && IceSurface::snow(id,x,y) > 0 &&
+        case 133: return r >= 19 && b >= r &&
                          !rug(x-442,y-360,34,41) && !rug(x-750,y-361,43,32);
         case 134: return y >= 177 && x > 300 && r >= 19 && b >= r &&
                          !(x >= 555 && x < 665 && y < 197);
-        case 135: return r >= 19 && b >= r && IceSurface::snow(id,x,y) > 0;
+        case 135: return r >= 19 && b >= r;
         case 136: return y < 576 && std::abs(x-192) < (y < 234 ? 98 : 130);
         case 137: return y > 44 && y < 226 && x > 60 && x < 330 &&
                          !rug(x-146,y-151,25,17) && !rug(x-172,y-104,20,11) &&

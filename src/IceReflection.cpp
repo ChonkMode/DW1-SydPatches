@@ -25,7 +25,6 @@ namespace
         int x, y, height;
         POLY_FT4* shadow;
         int16_t radius;
-        uint8_t ice;
     };
 
     Foot actors[ENTITY_TABLE.table.size()];
@@ -49,9 +48,9 @@ namespace
     {
         Region bounds;
         int fade;
-        int strength;
         int weight(int x, int y) const
         {
+            constexpr int strength = 64;
             auto& b = bounds;
             if (!fade) return (strength * (b.bottom - y)) / (b.bottom - b.top);
             int edge = min(min(x - b.left, b.right - x), fade);
@@ -70,8 +69,8 @@ namespace
         int rows = min(f.height, min(y, 240 - y));
         for (int i = 0; i < actorCount; ++i) {
             auto& other = actors[i];
-            if (&other == &f || IceSurface::magnitude(f.y - other.y) >= max(other.height, rows)) continue;
-            if (IceSurface::magnitude(other.x - f.x) < 10) {
+            if (&other == &f || abs(f.y - other.y) >= max(other.height, rows)) continue;
+            if (abs(other.x - f.x) < 10) {
                 if (f.y < other.y || (other.y == f.y && &f < &other))
                     rows = min(rows, other.y - f.y);
                 continue;
@@ -169,9 +168,7 @@ namespace
         // Small silhouettes still get the vertical fade in a single column.
         // Adjacent strips of the lake share one continuous vertical fade.
         if (!f.shadow || (actorCount >= 4 && f.radius < 28)) fade = 0;
-        // Feet on shore still cast a blob on land. Only the part reaching
-        // the water receives the normal full-strength reflection.
-        Mirror m{box, fade, f.ice ? (f.ice - 32) * 2 : 64};
+        Mirror m{box, fade};
         // Three lateral bands. Each can intersect at most four tiles.
         auto* end = GS_WORK_BASES[ACTIVE_FRAMEBUFFER] + sizeof(GS_WORK_BASES[0]);
         if (glow) end -= sizeof(tiles) / sizeof(*tiles) * sizeof(POLY_FT4) + 20;
@@ -284,9 +281,8 @@ namespace IceReflection
                 actors[i] = actors[i - 1];
                 --i;
             }
-            int ice = IceSurface::coverage(CURRENT_SCREEN, x + MAP_WIDTH * 64, y + MAP_HEIGHT * 64);
             int radius = min(32, max(18, rows + 6));
-            actors[i] = {x, y, rows, prim, static_cast<int16_t>(radius), static_cast<uint8_t>(ice)};
+            actors[i] = {x, y, rows, prim, static_cast<int16_t>(radius)};
         }
         else if (collecting && !entity && itemCount < 10)
             items[itemCount++] = prim;
@@ -323,23 +319,19 @@ namespace IceReflection
             mask(backdrop - 2, 0);
             mask(capture, 2); // Fill the remaining holes with the map.
         }
-        // Track the enabled pass even on snow so the timing counter
-        // remains continuous throughout a crossing.
         reflected = use;
         for (int i = 0; i < actorCount; ++i) {
             const auto& foot = actors[i];
-            auto* blob = foot.shadow;
             if (use) {
-                bool shore = lake || CURRENT_SCREEN == 5 || CURRENT_SCREEN == 11 || CURRENT_SCREEN == 12;
-                if (shore && !foot.ice) reflect(foot);
-                if (foot.ice > 32 && reflect(foot)) continue;
-                if (foot.ice == 32) continue;
-                // The stock blob subtracts its modulated texture (ABR 2).
-                // Keep its dimensions and fade to zero before adding ice.
-                if (foot.ice < 32)
-                    blob->r0 = blob->g0 = blob->b0 = (48 * (32 - foot.ice)) >> 5;
+                if (IceSurface::reflective(foot.x, foot.y)) {
+                    if (reflect(foot)) continue;
+                }
+                else if (lake || CURRENT_SCREEN == 5 || CURRENT_SCREEN == 11 || CURRENT_SCREEN == 12) {
+                    // Keep the shadow on land and reflect only the part reaching water.
+                    reflect(foot);
+                }
             }
-            libgpu_AddPrim(ot + (use ? backdrop - 1 : 0xFFD), blob);
+            libgpu_AddPrim(ot + (use ? backdrop - 1 : 0xFFD), foot.shadow);
         }
         if (use) {
             // MAYO06 object 38 covers the submerged part of the summoned
@@ -352,7 +344,7 @@ namespace IceReflection
                 // turns broadside for boarding and extends past both ends.
                 int extra = npc->animId == 30 ? 64 : 0;
                 for (int x = -96 - extra; x < extra; x += 64)
-                    reflect({x, 32, 48, nullptr, 32, 64});
+                    reflect({x, 32, 48, nullptr, 32});
             }
             mask(last, 1);
             if (glow) lightBackdrop(ot, tiles, count);
