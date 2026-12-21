@@ -8,7 +8,7 @@ namespace
 {
     // One proxy per animated mesh. The model loader refreshes the slot before
     // rendering, so the table needs no disk storage or startup initializer.
-    struct Part
+    struct alignas(4) Part
     {
         SVector center;
     };
@@ -37,7 +37,7 @@ namespace TerrainShadow
             center = {};
             auto* mesh = entity.posData[i].obj.tmd;
             if (!mesh || !mesh->n_vert) continue;
-            measurePart(*mesh, center, instanceId < 2);
+            measurePart(*mesh, center, instanceId == 1);
         }
     }
 
@@ -76,66 +76,70 @@ namespace TerrainShadow
         int minimum = light.visible >= 5 ? 35 : light.visible >= 4 ? 26 : 1;
         Silhouette shadow;
         int count = min(limit, getDigimonData(entity.type)->boneCount);
-        // The tamer has two root nodes, a torso, head, two three-part
-        // arms, an unmeshed pelvis and two three-part legs.
-        Joint joints[17];
+        Joint joints[limit];
         bool player = split && entity.type == DigimonType::TAMER && count == 17;
+        bool partner = split && *index == 1;
+        bool posed = player || partner;
         for (int i = 0; i < count; ++i) {
-            if (player) joints[i].opacity = 0;
+            if (posed) joints[i].opacity = 0;
             auto& center = SHADOW_PARTS[*index][i].center;
             uint16_t shape = center.pad;
             int radius = shape & 511;
-            if (radius < minimum) continue;
+            // Meshless pivots carry the pose between branches, e.g. the
+            // partner's pelvis and shoulders. Never draw them on their own.
+            bool pivot = !radius && partner && i != 0;
+            if (!pivot && radius < minimum) continue;
+            if (pivot) radius = 28;
+            else if (partner) radius -= shape >> 9;
             auto& world = entity.posData[i].posMatrix.work;
-            int offset = split && !player ? (shape >> 11) * 4 : 0;
-            int axis = (shape >> 9) & 3;
-            // A split part uses narrower samples, tapering toward the tip.
-            // Transform both through the current pose before floor projection.
-            radius -= offset >> 1;
-            for (int j = 0; j <= (offset != 0); ++j) {
-                alignas(4) SVector sample = center;
-                if (offset) {
-                    int direction = center[axis] < 0 ? -offset : offset;
-                    sample[axis] += j ? direction : -direction;
-                    if (j) radius -= radius / 6;
-                }
-                Vector p;
-                libgte_ApplyMatrix(&world, &sample, &p);
-                int height = max(0, floor - world.t[1] - p.y);
-                // High and outlying meshes contribute progressively less than
-                // grounded parts. This keeps extended wings from painting a disk.
-                int x = world.t[0] + p.x;
-                int z = world.t[2] + p.z;
-                int reach = max(abs(x - root.x), abs(z - root.z));
-                int weight = 256 - (max(0, height - 80) >> 1) - (max(0, reach - 100) >> 1);
-                int opacity = (strength * weight) >> 8;
-                if (opacity < 8) continue;
-                x += (height * light.x) >> 8;
-                z += (height * light.z) >> 8;
-                auto screen = getMapPosition(x, floor, z);
-                if (screen.depth <= 0) continue;
-                int w = min(24, 1 + radius * static_cast<int>(VIEWPORT_DISTANCE) / screen.depth);
-                w = max(1, (w * (256 + weight) + 256) >> 9);
-                int h = max(1, (w * pitch + 2048) >> 12);
-                int row = screen.screenY - footY + half;
-                if (abs(screen.screenX - footX) > 80) continue;
-                shadow.cover(screen.screenX, row, w, h, opacity);
-                if (player) {
-                    auto& joint = joints[i];
-                    joint.x = screen.screenX;
-                    joint.y = row;
-                    joint.w = w;
-                    joint.h = h;
-                    joint.opacity = opacity;
-                    int parent = DIGIMON_SKELETONS[0][i].parent;
-                    if (parent == 10) parent = 2; // Join thighs to the torso.
-                    if (parent >= 0 && parent < i && joints[parent].opacity)
-                        shadow.sweep(joints[parent], joint);
-                }
+            Vector p;
+            libgte_ApplyMatrix(&world, &center, &p);
+            int height = max(0, floor - world.t[1] - p.y);
+            int x = world.t[0] + p.x;
+            int z = world.t[2] + p.z;
+            int reach = max(abs(x - root.x), abs(z - root.z));
+            int weight = 256 - (max(0, height - 80) >> 1) - (max(0, reach - 100) >> 1);
+            int opacity = (strength * weight) >> 8;
+            if (opacity < 8) continue;
+            x += (height * light.x) >> 8;
+            z += (height * light.z) >> 8;
+            auto screen = getMapPosition(x, floor, z);
+            if (screen.depth <= 0 || abs(screen.screenX - footX) > 80) continue;
+            int w = min(24, 1 + radius * static_cast<int>(VIEWPORT_DISTANCE) / screen.depth);
+            w = max(1, (w * (256 + weight) + 256) >> 9);
+            int h = max(1, (w * pitch + 2048) >> 12);
+            int row = screen.screenY - footY + half;
+            if (!pivot) shadow.cover(screen.screenX, row, w, h, opacity);
+
+            // Keep the existing fade on high or distant parts. Sweeping
+            // through those samples would turn wing tips into broad fans.
+            if (!posed || (partner && weight < 128)) continue;
+            auto& joint = joints[i];
+            joint.x = screen.screenX;
+            joint.y = row;
+            joint.w = w;
+            joint.h = h;
+            joint.opacity = opacity;
+            joint.linked = false;
+            if (pivot) continue;
+
+            // Follow the actual skeleton only from a participating mesh.
+            // A chain of pivots never casts alone, and shared branches
+            // contribute at most one sweep per bone.
+            auto* skeleton = DIGIMON_SKELETONS[static_cast<int>(entity.type)];
+            int child = i;
+            while (!joints[child].linked) {
+                joints[child].linked = true;
+                int parent = skeleton[child].parent;
+                if (player && parent == 10) parent = 2; // Tamer thighs join the torso.
+                if (parent < 0 || parent >= child || !joints[parent].opacity) break;
+                shadow.sweep(joints[parent], joints[child]);
+                child = parent;
             }
         }
 
-        if (split && *index < 2) shadow.keepBody();
+        if (posed) shadow.keepBody();
+        if (partner) shadow.connectLimbs();
 
         // Rows of a separate platform can be closest to the same X but
         // disconnected from the feet. Stop at the first break on each side.
@@ -191,6 +195,7 @@ namespace TerrainShadow
             int edge = (width >= 3) + (width >= 8) + (width >= 13);
             Strip tone{span.opacity, span.opacity >> 1, edge};
             if (omitBlob) shadeFloor(tone, l, r, y);
+            if (partner) tone.edge = min(tone.edge, span.edgeLimit);
             if (tone.edge) {
                 strip(l, tone.edge, tone.rim);
                 strip(r - tone.edge, tone.edge, tone.rim);

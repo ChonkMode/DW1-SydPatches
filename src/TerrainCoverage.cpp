@@ -8,7 +8,7 @@ namespace TerrainShadow
     {
         // Keep the intervals ordered. If a third separate part arrives,
         // keep the two strongest instead of drawing across a wide gap.
-        void include(Span& a, Span& b, int l, int r, int16_t opacity)
+        void include(Span& a, Span& b, int l, int r, int8_t opacity)
         {
             Span part{static_cast<int16_t>(l), static_cast<int16_t>(r), opacity};
             if (!a.opacity) {
@@ -70,6 +70,10 @@ namespace TerrainShadow
         int h = (min(a.h, b.h) * 3 + 3) >> 2;
         int first = max(0, min(a.y, b.y) - h);
         int last = min(2 * half, max(a.y, b.y) + h);
+        if (first >= last) return;
+        // A meshless joint may extend beyond the measured mesh ends.
+        begin = min(begin, 2 * first);
+        end = max(end, 2 * last);
         int shade = (a.opacity + b.opacity) >> 1;
         int left = min(a.x, b.x), right = max(a.x, b.x);
         int x = a.x * 256 + slope * (first - a.y) + (slope >> 1);

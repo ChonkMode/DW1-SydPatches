@@ -10,13 +10,16 @@ namespace TerrainShadow
     {
         int16_t left = 1024;
         int16_t right = -1024;
-        int16_t opacity = 0;
+        int8_t opacity = 0; // 1..60 when active, negated during traversal
+        uint8_t edgeLimit = 5;
         int score() const { return (right - left) * opacity; }
     };
+    static_assert(sizeof(Span) == 6);
     struct Joint
     {
         int16_t x, y;
         uint8_t w, h, opacity;
+        bool linked;
     };
     struct Silhouette
     {
@@ -28,6 +31,7 @@ namespace TerrainShadow
         void cover(int x, int y, int w, int h, int opacity);
         void sweep(const Joint& a, const Joint& b);
         void keepBody();
+        void connectLimbs();
     };
     struct Floor
     {
@@ -47,9 +51,9 @@ namespace TerrainShadow
     extern Light light;
     void clipFloor(Floor* floor, const Vector& loc, int top, int anchor);
     void beginFrame();
-    // center.pad packs the radius in bits 0–8, the local axis in bits 9–10
-    // and the offset in four-unit steps in bits 11–15.
-    void measurePart(const TMD_STRUCT& mesh, SVector& center, bool articulated);
+    // center.pad packs the unlinked radius in bits 0–8 and the reduction
+    // for a swept partner part in bits 9–15.
+    void measurePart(const TMD_STRUCT& mesh, SVector& center, bool partner);
     void measure(int instanceId, Entity& entity);
     bool draw(Entity& entity, const POLY_FT4& anchor, bool mirror);
 }

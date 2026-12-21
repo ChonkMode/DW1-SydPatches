@@ -4,7 +4,7 @@
 
 namespace TerrainShadow
 {
-    void measurePart(const TMD_STRUCT& mesh, SVector& center, bool articulated)
+    void measurePart(const TMD_STRUCT& mesh, SVector& center, bool partner)
     {
         auto* points = reinterpret_cast<const SVector*>(mesh.vert_top);
         auto lo = points[0], hi = points[0];
@@ -21,17 +21,37 @@ namespace TerrainShadow
         center.y = (lo.y + hi.y) / 2;
         center.z = (lo.z + hi.z) / 2;
         center.pad = (hi.x - lo.x + hi.y - lo.y + hi.z - lo.z) / 6;
-        if (!articulated) return;
+        if (!partner) return;
 
-        // Cache the dominant mesh-local axis. Round parts retain a single
-        // center. Keep both samples close enough for their footprints to meet.
+        // A long limb gets its length from the projected bone sweep, so
+        // narrow its footprint. Round parts keep the full radius.
         int x = hi.x - lo.x, y = hi.y - lo.y, z = hi.z - lo.z;
         int longest = max(x, max(y, z));
         int breadth = (x + y + z - longest) / 2;
         if (2 * longest <= 3 * breadth) return;
-        int axis = longest == x ? 0 : longest == y ? 1 : 2;
-        int offset = min((longest - breadth) / 2, center.pad * 5 / 8);
-        int units = min(31, (offset + 2) / 4);
-        center.pad |= (axis << 9) | (units << 11);
+        int reduction = min((longest - breadth) / 4, center.pad * 5 / 16);
+        center.pad |= min(127, reduction) << 9;
+    }
+
+    // Work only on the retained component. At most two spans in the row
+    // above can connect to this one. Leave actual gaps between them intact.
+    void Silhouette::connectLimbs()
+    {
+        for (int i = begin + 2; i < end; ++i) {
+            auto& span = spans[i];
+            if (!span.opacity) continue;
+            int row = i & ~1;
+            for (int j = row - 2; j < row; ++j) {
+                auto& above = spans[j];
+                if (!above.opacity || above.left > span.right || above.right < span.left) continue;
+                // Corner contact leaves a visible gap. Extend one pixel
+                // before floor clipping, then reserve a shared core pixel.
+                if (above.right == span.left) --span.left;
+                if (above.left == span.right) ++span.right;
+                int limit = (min(above.right - span.left, span.right - above.left) - 1) >> 1;
+                above.edgeLimit = min(above.edgeLimit, limit);
+                span.edgeLimit = min(span.edgeLimit, limit);
+            }
+        }
     }
 }
