@@ -46,21 +46,21 @@ namespace TerrainShadow
         }
     }
 
-    void clipFloor(Floor* floor, const Vector& loc, int top, int anchor)
+    void clipFloor(Floor* floor, const Vector& loc, int top, int anchor, const Silhouette& shadow)
     {
         // Where the grid and the visible bridge disagree, intersect only
         // with the continuous interval nearest the current set of feet.
         if (IceSurface::interior() == IceSurface::Material::Dry) {
             int dx = MAP_WIDTH * 64;
-            for (int i = 0; i < half * 2;) {
-                int y = top + i + MAP_HEIGHT * 64;
-                auto band = IceSurface::span(anchor + dx, y, 0, dx * 2);
-                int end = min(half * 2, i + band.endY - y);
-                while (i < end) {
-                    floor[i].left = band.left - dx;
-                    floor[i].right = band.right - dx;
-                    ++i;
-                }
+            // Include every intervening row back to the feet, even when
+            // the visible cast lies entirely on one side of the anchor.
+            int first = min(half, shadow.begin >> 1);
+            int end = max(half + 1, shadow.end >> 1);
+            int y = top + MAP_HEIGHT * 64;
+            for (int i = first; i < end; ++i) {
+                auto band = IceSurface::span(anchor + dx, y + i, 0, dx * 2);
+                floor[i].left = band.left - dx;
+                floor[i].right = band.right - dx;
             }
             return;
         }

@@ -35,6 +35,7 @@ FLAGS="-O3 -std=c++23 -T linker.ld -mabi=32 -march=r3000 -r -mel -nostdlib -mexp
 "$MIPS_CXX" CustomUI.cpp -o ../compiled/CustomUI.lib $FLAGS
 "$MIPS_CXX" GameData.cpp -o ../compiled/GameData.lib $FLAGS
 "$MIPS_CXX" IceFishing.cpp -o ../compiled/IceFishing.lib $FLAGS -Os
+"$MIPS_CXX" TerrainBoundary.cpp -o ../compiled/TerrainBoundary.lib $FLAGS -Os
 "$MIPS_CXX" TerrainCoverage.cpp -o ../compiled/TerrainCoverage.lib $FLAGS -Os
 "$MIPS_CXX" TerrainShape.cpp -o ../compiled/TerrainShape.lib $FLAGS -Os
 "$MIPS_CXX" TerrainLight.cpp -o ../compiled/TerrainLight.lib $FLAGS -Os

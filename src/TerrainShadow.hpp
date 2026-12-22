@@ -49,7 +49,7 @@ namespace TerrainShadow
         int x, z, strength, detail, npcDetail, visible, age;
     };
     extern Light light;
-    void clipFloor(Floor* floor, const Vector& loc, int top, int anchor);
+    void clipFloor(Floor* floor, const Vector& loc, int top, int anchor, const Silhouette& shadow);
     void beginFrame();
     // center.pad packs the unlinked radius in bits 0–8 and the reduction
     // for a swept partner part in bits 9–15.

@@ -16,6 +16,7 @@
 .org 0x800a0a50
 .area 0x800afd78-.
   .importobj "compiled/Cave1.lib"
+  .importobj "compiled/TerrainBoundary.lib"
 
   .notice "Cave1 Empty space left: " + (0x800afd78-.) + " bytes"
   .fill 0x800afd78-.

@@ -64,8 +64,6 @@ namespace TerrainShadow
         const int footY = (anchor.y0 + anchor.y3) >> 1;
         const int floor = entity.posData->location.y;
         const auto& root = entity.posData->location;
-        Floor boundary[half * 2];
-        clipFloor(boundary, root, footY - half, footX);
         bool shore = material == IceSurface::Material::Water;
         int strength = light.strength * detail / 8;
         if (material == IceSurface::Material::Ice && IceSurface::reflective(footX, footY))
@@ -101,12 +99,19 @@ namespace TerrainShadow
             int weight = 256 - (max(0, height - 80) >> 1) - (max(0, reach - 100) >> 1);
             int opacity = (strength * weight) >> 8;
             if (opacity < 8) continue;
+            // Keep contact strength. Above the lower limbs or far from
+            // the root, attenuate the cast without deleting a joint.
+            if (partner && weight < 216)
+                opacity = max(8, (opacity * (weight + 40) + 128) >> 8);
             x += (height * light.x) >> 8;
             z += (height * light.z) >> 8;
             auto screen = getMapPosition(x, floor, z);
             if (screen.depth <= 0 || abs(screen.screenX - footX) > 80) continue;
             int w = min(24, 1 + radius * static_cast<int>(VIEWPORT_DISTANCE) / screen.depth);
             w = max(1, (w * (256 + weight) + 256) >> 9);
+            // Sweeps supply the limb's length. Reduce both the projected
+            // cap and shaft thickness, preserving the smallest contacts.
+            if (partner && w > 3) w = (3 * w + 2) >> 2;
             int h = max(1, (w * pitch + 2048) >> 12);
             int row = screen.screenY - footY + half;
             if (!pivot) shadow.cover(screen.screenX, row, w, h, opacity);
@@ -140,6 +145,9 @@ namespace TerrainShadow
 
         if (posed) shadow.keepBody();
         if (partner) shadow.connectLimbs();
+
+        Floor boundary[half * 2];
+        clipFloor(boundary, root, footY - half, footX, shadow);
 
         // Rows of a separate platform can be closest to the same X but
         // disconnected from the feet. Stop at the first break on each side.
@@ -195,7 +203,11 @@ namespace TerrainShadow
             int edge = (width >= 3) + (width >= 8) + (width >= 13);
             Strip tone{span.opacity, span.opacity >> 1, edge};
             if (omitBlob) shadeFloor(tone, l, r, y);
-            if (partner) tone.edge = min(tone.edge, span.edgeLimit);
+            if (partner) {
+                // A dim joint still needs one step of five-bit coverage.
+                tone.core = max(tone.core, 8);
+                tone.edge = min(tone.edge, span.edgeLimit);
+            }
             if (tone.edge) {
                 strip(l, tone.edge, tone.rim);
                 strip(r - tone.edge, tone.edge, tone.rim);

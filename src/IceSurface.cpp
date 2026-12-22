@@ -5,9 +5,8 @@
 
 namespace IceSurface
 {
-    // Cache the current map only. Each row is a run count, a byte count,
-    // then pairs of half-open X bounds in background coordinates.
-    static uint8_t data[capacity];
+    // Both encodings share the same bounded one-map cache and row index.
+    alignas(4) static uint8_t data[capacity];
     static uint16_t index[224];
     static int loaded = -1;
     const unsigned char* carpetRows;
@@ -39,23 +38,29 @@ namespace IceSurface
             loaded = -1;
             carpetRows = nullptr;
         }
-        if (lookup(id) == Material::Blocked || inBackground(id) != background) return;
+        auto material = lookup(id);
+        if (material == Material::Blocked || inBackground(id) != background) return;
         int length = src[0] + 256 * src[1];
         int extra = hasCarpet(id) ? MAP_HEIGHT * 64 : 0;
-        if (length < 6 || length + extra > capacity || src[2] < 4 || !src[3]) return;
+        if (length < 6 || length + extra > capacity) return;
         memcpy(data, src, length + extra);
-        int y = 0;
-        for (int p = 4; p < length; p += data[p + 1] + 2) {
-            if (p + 2 > length || p + 2 + data[p + 1] > length || (data[p + 1] & 1)) return;
-            for (int i = 0; i < data[p]; ++i) {
-                if (y >= 224) return;
-                index[y++] = p;
+        if (material == Material::Dry) {
+            if (!indexDry(data, length, index)) return;
+        }
+        else {
+            if (src[2] < 4 || !src[3]) return;
+            int y = 0;
+            for (int p = 4; p < length; p += data[p + 1] + 2) {
+                if (p + 2 > length || p + 2 + data[p + 1] > length || (data[p + 1] & 1)) return;
+                for (int i = 0; i < data[p]; ++i) {
+                    if (y >= 224) return;
+                    index[y++] = p;
+                }
             }
+            if (y != (128 * MAP_HEIGHT + data[2] - 1) / data[2]) return;
         }
-        if (y == (128 * MAP_HEIGHT + data[2] - 1) / data[2]) {
-            loaded = id;
-            carpetRows = extra ? data + length : nullptr;
-        }
+        loaded = id;
+        carpetRows = extra ? data + length : nullptr;
     }
 
     // Choose the interval nearest the anchor, never bridge a gap.
@@ -63,6 +68,7 @@ namespace IceSurface
     {
         Span result{0, 0, y + 4};
         if (loaded != CURRENT_SCREEN || y < 0 || y >= MAP_HEIGHT * 128) return result;
+        if (!data[3]) return drySpan(data + index[y >> 2], x, y, left, right);
         int row = y / data[2];
         result.endY = (row + 1) * data[2];
         auto* p = data + index[row];

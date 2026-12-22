@@ -167,6 +167,69 @@ static bool floorPixel(int id, int x, int y, int r, int g, int b)
     return false;
 }
 
+// Store each endpoint as an unsigned Q10.8 pixel coordinate and a
+// signed Q6.8 increment. Only join rows when every integer edge survives.
+using Edges = std::vector<int>;
+static int floorDivide(int value, int divisor)
+{
+    return value >= 0 ? value / divisor : -1 - (-value - 1) / divisor;
+}
+
+static Bytes dryMask(int map, int w, int h)
+{
+    const bool bridge = map == 36 || map == 39 || map == 127 || map == 129;
+    std::vector<Edges> rows(h);
+    for (int y = 0; y < h; ++y) {
+        bool covered = false;
+        for (int x = 0; x <= w; ++x) {
+            bool floor = x < w && (bridge ? canyon(map,x,y) : receivingFloor(map,x,y));
+            if (floor != covered) rows[y].push_back(x);
+            covered = floor;
+        }
+    }
+
+    Bytes bytes{0,0,1,0};
+    for (int top = 0; top < h;) {
+        int n = rows[top].size();
+        Edges lo(n,-8192), hi(n,8191);
+        int end = top + 1;
+        for (; end < h && end - top < 255 && int(rows[end].size()) == n; ++end) {
+            // For any earlier row the two rounding intervals must overlap.
+            auto low = lo, high = hi;
+            bool valid = true;
+            for (int j = 0; j < n && valid; ++j) {
+                for (int k = top; k < end; ++k) {
+                    int delta = (rows[end][j] - rows[k][j]) * 256;
+                    low[j] = std::max(low[j], -floorDivide(255-delta,end-k));
+                    high[j] = std::min(high[j], floorDivide(255+delta,end-k));
+                }
+                valid = low[j] <= high[j];
+            }
+            if (!valid) break;
+            lo.swap(low);
+            hi.swap(high);
+        }
+        if (n > 62) return {};
+        bytes.push_back(top & 255);
+        bytes.push_back(top >> 8);
+        bytes.push_back(end - top);
+        bytes.push_back(n*4);
+        for (int j = 0; j < n; ++j) {
+            int step = (lo[j] + hi[j]) / 2;
+            int base = rows[top][j] * 256;
+            for (int k = top + 1; k < end; ++k)
+                base = std::max(base, rows[k][j]*256 - (k-top)*step);
+            if (base >= (1<<18)) return {};
+            unsigned packed = (unsigned(base) << 14) | (step & 0x3fff);
+            for (int k = top; k < end; ++k)
+                if (((base + (k-top)*step) >> 8) != rows[k][j]) return {};
+            for (int i = 0; i < 4; ++i) bytes.push_back(packed >> (8*i));
+        }
+        top = end;
+    }
+    return bytes;
+}
+
 // Four-pixel X units except the 1024-wide shore, which needs eight.
 // Repeated rows share a single span list. Omit isolated palette noise.
 static Bytes encode(int map, const Bytes& bg, int w, int h, int step)
@@ -175,8 +238,7 @@ static Bytes encode(int map, const Bytes& bg, int w, int h, int step)
     Bytes result{0,0,(unsigned char)step,(unsigned char)dx}, prev;
     int last=-1;
     bool any = false;
-    const bool dry = IceSurface::maskMaterial(map) == IceSurface::Material::Dry;
-    const bool strict = IceSurface::fishing(map) || dry;
+    const bool strict = IceSurface::fishing(map);
     for (int y=0;y<h;y+=step) {
         Bytes row;
         int start=-1;
@@ -184,11 +246,6 @@ static Bytes encode(int map, const Bytes& bg, int w, int h, int step)
             int hits=0;
             if (x<w) for (int j=y; j<std::min(h,y+step); ++j)
                 for (int k=x;k<x+dx;++k) {
-                    if (dry) {
-                        hits += (map == 36 || map == 39 || map == 127 || map == 129)
-                            ? canyon(map,k,j) : receivingFloor(map,k,j);
-                        continue;
-                    }
                     int tile = j/128*bg[0]+k/128;
                     if (map == 8) {
                         // Only the western two columns contain submerged pipes.
@@ -225,6 +282,11 @@ static Bytes encode(int map, const Bytes& bg, int w, int h, int step)
         }
     }
     if (!any) return {};
+    return result;
+}
+
+static void finishMask(Bytes& result, int map, int w, int h)
+{
     // Keep the span length and row index unchanged. The loader copies the
     // optional footer into the remaining space of the same bounded cache.
     result[0]=result.size()&255; result[1]=result.size()>>8;
@@ -240,7 +302,6 @@ static Bytes encode(int map, const Bytes& bg, int w, int h, int step)
             result.push_back(right);
         }
     }
-    return result;
 }
 
 int main()
@@ -288,13 +349,19 @@ int main()
         auto room=std::min<size_t>(IceSurface::capacity,(-data.size())&2047);
         bool done=false;
         for (int step : {4,6,8,10,12}) {
-            auto rows=encode(id,bg,width*128,height*128,step);
-            if (rows.size() > room || rows.empty()) continue;
+            const bool dry = IceSurface::maskMaterial(id) == IceSurface::Material::Dry;
+            auto rows = dry ? dryMask(id,width*128,height*128) : encode(id,bg,width*128,height*128,step);
+            if (rows.empty()) return 1;
+            finishMask(rows, id, width*128, height*128);
+            if (rows.size() > room) {
+                if (dry) break;
+                continue;
+            }
             std::ofstream f(output,std::ios::binary|std::ios::app);
             f.write(reinterpret_cast<const char*>(rows.data()),rows.size());
             f.close();
             if(!f) return 1;
-            std::printf("%s %d rowsize %d bytes %zu/%zu\n",name,id,step,rows.size(),room);
+            std::printf("%s %d rowsize %d bytes %zu/%zu\n",name,id,rows[2],rows.size(),room);
             done=true;
             break;
         }
