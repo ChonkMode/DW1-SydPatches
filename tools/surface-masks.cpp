@@ -168,6 +168,7 @@ static bool floorPixel(int id, int x, int y, int r, int g, int b)
 }
 
 #include "floor-atlas.inc"
+#include "floor-fit.inc"
 
 // Each endpoint is a Q11.8 pixel coordinate and signed Q5.8 slope.
 // Intersect allowed slopes between all pairs of rows. A fit cannot
@@ -334,8 +335,9 @@ int main()
         int w = word(map,setup+144)*128, h = word(map,setup+148)*128;
         if (w <= 0 || h <= 0 || w > 1280 || h > 1024 || word(map,setup-4)+10000 != map.size())
             return 1;
-        auto art = artwork(map,bg,w,h);
-        auto plane = projectPlane(map,w,h);
+        Bytes image, centers;
+        auto art = artwork(map,bg,w,h,image);
+        auto plane = projectPlane(map,w,h,centers);
         if (art.empty() || plane.empty()) return 1;
 
         // MAYO05 uses bit 15 on nonblack day and night colors. When the
@@ -407,6 +409,9 @@ int main()
             if (authored) radius = 1;
             else radius += 2;
         }
+        // The reported radius and tolerance describe the initial fit. Only
+        // refine coarse automatic runs. Authored gaps and carpet tails stay intact.
+        if (!authored && error >= 4) FloorFit::refine(data,plane,centers,image,bg,w,h,error,id);
         if (b>a) locations[id/8] |= 1 << (id%8);
         if (!stage(b>a ? tfs : path,data)) return 1;
         std::printf("%s %d %s floor %zu/%zu radius %d error %d\n",name,id,

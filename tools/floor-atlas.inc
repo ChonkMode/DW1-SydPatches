@@ -33,7 +33,7 @@ static unsigned word(const Bytes& data, int i)
 
 // The MAP tile list determines the TFS layout. Missing tiles consume
 // no pixels. Check every time-of-day CLUT before calling a pixel black.
-static Bytes artwork(const Bytes& map, const Bytes& bg, int w, int h)
+static Bytes artwork(const Bytes& map, const Bytes& bg, int w, int h, Bytes& image)
 {
     Bytes lit(256);
     for (int i = 0; i < int(bg[4]); ++i) {
@@ -44,6 +44,7 @@ static Bytes artwork(const Bytes& map, const Bytes& bg, int w, int h)
         }
     }
     Bytes pixels(w*h);
+    image.resize(w*h);
     int tile = word(map,0) + 152;
     int pos = 8 + 512*bg[4];
     for (int y = 0; y < h; y += 128) {
@@ -51,8 +52,11 @@ static Bytes artwork(const Bytes& map, const Bytes& bg, int w, int h)
             if (word(map,tile) == 0xffffffffu) continue;
             pos += 4;
             for (int j = 0; j < 128; ++j)
-                for (int k = 0; k < 128; ++k)
-                    pixels[(y+j)*w+x+k] = lit[bg.at(pos++)];
+                for (int k = 0; k < 128; ++k) {
+                    int p = (y+j)*w+x+k;
+                    image[p] = bg.at(pos++);
+                    pixels[p] = lit[image[p]];
+                }
         }
     }
     if (pos != int(bg.size())) return {};
@@ -89,7 +93,7 @@ static Bytes artwork(const Bytes& map, const Bytes& bg, int w, int h)
 // Invert the fixed field camera at the center of each background pixel.
 // The stored eye and target coordinates are half world units. Cell (50,50)
 // starts at the origin and rows advance toward negative Z.
-static Bytes projectPlane(const Bytes& map, int w, int h)
+static Bytes projectPlane(const Bytes& map, int w, int h, Bytes& centers)
 {
     int setup = word(map,0);
     auto camera = [&](int i) { return 2.0 * int(word(map,setup+i*4)); };
@@ -110,6 +114,21 @@ static Bytes projectPlane(const Bytes& map, int w, int h)
 
     int entities = word(map,setup-8);
     int floorY = int16_t(word(map,entities+20)); // first warp shares the walkable plane
+    // Pin open cell centers to the same plane when refining the projected
+    // contour. A painted texture boundary cannot clip across these points.
+    centers.resize(w*h);
+    for (int i = 0; i < 10000; ++i) {
+        if (map[map.size()-10000+i] & 128) continue;
+        double u = (i%100)*100 - 4950 - eyeX;
+        double v = floorY - eyeY;
+        double d = 4950 - (i/100)*100 - eyeZ;
+        double forward = u*sinYaw + d*cosYaw;
+        double depth = forward*cosPitch + v*sinPitch;
+        if (depth <= 1) continue;
+        double tx = w/2 + distance*(u*cosYaw - d*sinYaw)/depth;
+        double ty = h/2 + distance*(v*cosPitch - forward*sinPitch)/depth;
+        if (tx >= 0 && tx < w && ty >= 0 && ty < h) centers[int(ty)*w+int(tx)] = 1;
+    }
     Bytes pixels(w*h);
     for (int j = 0; j < h; ++j) {
         double v = j + .5 - h/2;
