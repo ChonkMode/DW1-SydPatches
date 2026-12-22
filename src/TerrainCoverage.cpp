@@ -97,7 +97,7 @@ namespace TerrainShadow
 
     // Rebuild in mesh order. A chain of pivot joints cannot cast on its
     // own, and shared branches contribute at most one sweep per bone.
-    void Silhouette::rasterize(const Joint* joints, int count, bool partner)
+    void Silhouette::rasterize(const Joint* joints, int count, uint8_t* partnerLinks)
     {
         begin = 4 * half;
         end = 0;
@@ -117,7 +117,7 @@ namespace TerrainShadow
             }
         }
         keepBody();
-        if (partner) connectLimbs();
+        if (partnerLinks) connectLimbs(partnerLinks);
     }
 
     // Only a complete equal key can bypass rasterization. Every byte of

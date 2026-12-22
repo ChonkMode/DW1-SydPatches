@@ -163,8 +163,12 @@ namespace TerrainShadow
         auto& shadow = posed ? SHADOW_PARTS.casts[slot] : local;
         if (posed) {
             auto* saved = SHADOW_PARTS.keys + slot * playerBones;
-            if (SHADOW_PARTS.poses[slot].changed(saved, joints, count))
-                shadow.rasterize(joints, count, partner);
+            if (SHADOW_PARTS.poses[slot].changed(saved, joints, count)) {
+                // Posed casts live in the cache. Reuse the unused local
+                // silhouette as scratch only while rebuilding a partner.
+                static_assert(sizeof(local) >= maxLinkBytes);
+                shadow.rasterize(joints, count, partner ? reinterpret_cast<uint8_t*>(&local) : nullptr);
+            }
         }
         // Never cache the receiver, clipped range or emitted commands.
         int first = shadow.begin;

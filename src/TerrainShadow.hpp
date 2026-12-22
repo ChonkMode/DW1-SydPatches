@@ -49,6 +49,10 @@ namespace TerrainShadow
         int count;
         bool changed(Joint* saved, const Joint* next, int size);
     };
+    // At most four links between two successive rows with two spans
+    // each. A link is a pair of byte indices into the span array.
+    constexpr int maxLinkBytes = (2 * half - 1) * 4 * 2;
+    static_assert(half * 4 <= 256);
     struct Silhouette
     {
         // Two spans per row. The range is in span indices, always even.
@@ -59,9 +63,10 @@ namespace TerrainShadow
         void cover(int x, int y, int w, int h, int opacity);
         void contact(const POLY_FT4& anchor, int opacity);
         void sweep(const Joint& a, const Joint& b);
-        void rasterize(const Joint* joints, int count, bool partner);
+        void rasterize(const Joint* joints, int count, uint8_t* partnerLinks);
         void keepBody();
-        void connectLimbs();
+        void connectLimbs(uint8_t* links);
+        void smooth(const uint8_t* first, const uint8_t* last);
     };
     struct Floor
     {

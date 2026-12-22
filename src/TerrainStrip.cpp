@@ -31,4 +31,19 @@ namespace TerrainShadow
         strip.edge += (spread >= 1280) + (spread >= 2304);
         strip.rim -= (strip.core * light.moon) >> 10;
     }
+
+    // Reuse the contact list in scan order. Pairwise averaging preserves
+    // the sum at each rounded step without revisiting the edge geometry.
+    void Silhouette::smooth(const uint8_t* first, const uint8_t* last)
+    {
+        for (int pass = 0; pass < 4; ++pass) {
+            for (auto* pair = first; pair != last; pair += 2) {
+                auto& lower = spans[pair[0]].opacity;
+                auto& upper = spans[pair[1]].opacity;
+                int sum = lower + upper;
+                lower = sum >> 1;
+                upper = sum - lower;
+            }
+        }
+    }
 }

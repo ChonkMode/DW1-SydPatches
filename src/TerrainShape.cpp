@@ -37,34 +37,26 @@ namespace TerrainShadow
 
     // Work only on the retained component. At most two spans in the row
     // above can connect to this one. Leave actual gaps between them intact.
-    // Keep GCC from emitting two copies of the scan in this small area.
-    [[gnu::optimize("no-shrink-wrap")]]
-    void Silhouette::connectLimbs()
+    void Silhouette::connectLimbs(uint8_t* links)
     {
-        // A merged scanline takes the strongest mesh's tone. Redistribute
-        // those jumps locally, preserving each pair's sum across rounding.
-        // Both passes run on a cache miss, before receiver clipping.
-        for (int pass = 0; pass < 2; ++pass) {
-            for (int i = begin + 2; i < end; ++i) {
-                auto& span = spans[i];
-                if (!span.opacity) continue;
-                int row = (i & ~1) - 2;
-                for (int j = 0; j < 2; ++j) {
-                    auto& above = spans[row + j];
-                    if (!above.opacity || above.left > span.right || above.right < span.left) continue;
-                    int sum = span.opacity + above.opacity;
-                    span.opacity = sum >> 1;
-                    above.opacity = sum - span.opacity;
-                    if (pass) continue;
-
-                    // Connect a corner once and reserve a shared core.
-                    if (above.right == span.left) --span.left;
-                    if (above.left == span.right) ++span.right;
-                    int limit = (min(above.right - span.left, span.right - above.left) - 1) >> 1;
-                    above.edgeLimit = min(above.edgeLimit, limit);
-                    span.edgeLimit = min(span.edgeLimit, limit);
-                }
+        auto* out = links;
+        for (int i = begin + 2; i < end; ++i) {
+            auto& span = spans[i];
+            if (!span.opacity) continue;
+            int row = i & ~1;
+            for (int j = row - 2; j < row; ++j) {
+                auto& above = spans[j];
+                if (!above.opacity || above.left > span.right || above.right < span.left) continue;
+                *out++ = i;
+                *out++ = j;
+                // Connect a corner once and reserve a shared core.
+                if (above.right == span.left) --span.left;
+                if (above.left == span.right) ++span.right;
+                int limit = (min(above.right - span.left, span.right - above.left) - 1) >> 1;
+                above.edgeLimit = min(above.edgeLimit, limit);
+                span.edgeLimit = min(span.edgeLimit, limit);
             }
         }
+        smooth(links, out);
     }
 }
