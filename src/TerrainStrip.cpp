@@ -4,32 +4,31 @@
 
 namespace TerrainShadow
 {
-    void Steps::emit(void* bucket, uint32_t* base, int opacity) const
+    // Crossfade the light vector, never the rendered shadows. The moon
+    // moves back across world X as the sun sets. Signed minutes from
+    // midnight are continuous across the clock reset.
+    void skyCycle()
     {
-        auto* out = base + 1;
-        *out++ = 0xE1000040;
-        // Subdivide the tamer's cast into thirds, preserving both ends
-        // and the floor interval checked before allocating this packet.
-        int divisor = tamer ? 3 : 1;
-        for (int step = -divisor; step <= divisor; step += tamer ? 2 : 1) {
-            // Taper the tamer's shadow along the light. Round the
-            // partner's contact with two lighter, narrower caps.
-            int w = radius - (tamer ? max(0, (step + 1) >> 1) : abs(step) * (radius >> 2));
-            int px = midX + step * dx / divisor;
-            int a = max(l, px - w), b = min(r, px + w);
-            int halfHeight = tamer ? 4 : 3 - abs(step);
-            int top = center + step * dy / divisor - halfHeight;
-            // Limit the cumulative tone for two, three or four
-            // overlapping strips as vertical room diminishes.
-            int shade = tamer ? min(abs(dy) == 6 ? 27 : dy ? 21 : 16, (opacity * 5) >> 3)
-                              : opacity - abs(step) * (opacity >> 2);
-            *out++ = 0x62000000 | max(8, shade) * 0x010101;
-            *out++ = static_cast<uint16_t>(a) | (static_cast<uint32_t>(top) << 16);
-            *out++ = (b - a) | (halfHeight << 17);
-        }
-        *out++ = 0xE10000DD;
-        *base = (tamer ? 14u : 11u) << 24;
-        libgpu_AddPrim(bucket, base);
-        libgs_GsSetWorkBase(out);
+        int noon = HOUR * 60 + MINUTE - 720;
+        int midnight = noon < 0 ? noon + 720 : noon - 720;
+        int distance = abs(noon);
+        int moon = min(128, max(0, distance - 300));
+        int sun = 128 - moon;
+        int shorten = max(0, 360 - distance) >> 2;
+        int length = ((256 - shorten) * sun - 128 * moon) >> 7;
+        int dayDrift = max(-300, min(300, noon)) / 4;
+        int drift = (dayDrift * sun - (midnight / 3) * moon) >> 7;
+        light.x = max(-288, min(288, ((light.x * length + 255) >> 8) + drift));
+        light.z = (light.z * length + 255) >> 8;
+        light.strength -= (light.strength * moon) >> 8;
+        light.moon = moon;
+    }
+
+    void moonEdge(Strip& strip, int width)
+    {
+        // Let broad silhouettes soften first as twilight advances.
+        int spread = width * light.moon;
+        strip.edge += (spread >= 1280) + (spread >= 2304);
+        strip.rim -= (strip.core * light.moon) >> 10;
     }
 }

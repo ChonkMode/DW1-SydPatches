@@ -8,9 +8,19 @@ namespace TerrainShadow
     {
         // Keep the intervals ordered. If a third separate part arrives,
         // keep the two strongest instead of drawing across a wide gap.
-        void include(Span& a, Span& b, int l, int r, int8_t opacity)
+        void include(Span* row, int l, int r, int opacity)
         {
-            Span part{static_cast<int16_t>(l), static_cast<int16_t>(r), opacity};
+            auto& a = row[0];
+            auto& b = row[1];
+            // Interior mesh samples usually land on one occupied span.
+            // Avoid scoring, reordering and rewriting unchanged edges.
+            if (!b.opacity && l <= a.right + 1 && r >= a.left - 1) {
+                if (l < a.left) a.left = l;
+                if (r > a.right) a.right = r;
+                if (opacity > a.opacity) a.opacity = opacity;
+                return;
+            }
+            Span part{static_cast<int8_t>(l), static_cast<int8_t>(r), static_cast<int8_t>(opacity)};
             if (!a.opacity) {
                 a = part;
                 return;
@@ -54,7 +64,7 @@ namespace TerrainShadow
             int taper = max(0, abs(2 * (j - y) + 1) - h);
             int r = w - ((slope * taper) >> 15);
             int shade = opacity - ((fade * taper) >> 15);
-            include(spans[2 * j], spans[2 * j + 1], x - r, x + r, shade);
+            include(spans + 2 * j, x - r, x + r, shade);
         }
     }
 
@@ -81,49 +91,7 @@ namespace TerrainShadow
         for (int i = first; i < last; ++i, x += slope) {
             int l = max(left, (x - reach) >> 8);
             int r = min(right, (x + reach) >> 8);
-            include(spans[2*i], spans[2*i+1], l - w, r + w, shade);
-        }
-    }
-
-    // Disconnected wing tips can leave dots. Keep the component with the
-    // most coverage weighted by opacity. Each span enters the queue once.
-    void Silhouette::keepBody()
-    {
-        static_assert(4 * half <= 256);
-        uint8_t order[4 * half];
-        int tail = 0;
-        int best = 0, first = 0, last = 0;
-        for (int i = begin; i < end; ++i) {
-            if (spans[i].opacity <= 0) continue;
-            int start = tail;
-            int score = 0;
-            spans[i].opacity = -spans[i].opacity;
-            order[tail++] = i;
-            for (int head = start; head < tail; ++head) {
-                int index = order[head];
-                auto& current = spans[index];
-                score -= current.score();
-                int row = index & ~1;
-                for (int next = row - 2; next <= row + 2; next += 4) {
-                    if (next < begin || next >= end) continue;
-                    for (int j = next; j < next + 2; ++j) {
-                        auto& adjacent = spans[j];
-                        if (adjacent.opacity <= 0 || adjacent.left > current.right || adjacent.right < current.left)
-                            continue;
-                        adjacent.opacity = -adjacent.opacity;
-                        order[tail++] = j;
-                    }
-                }
-            }
-            if (score > best) {
-                first = start;
-                last = tail;
-                best = score;
-            }
-        }
-        for (int i = 0; i < tail; ++i) {
-            auto& opacity = spans[order[i]].opacity;
-            opacity = i >= first && i < last ? -opacity : 0;
+            include(spans + 2*i, l - w, r + w, shade);
         }
     }
 

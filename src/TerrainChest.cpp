@@ -10,9 +10,8 @@ namespace TerrainShadow
         // Preserve the original cull and its call site. Skipping an optional
         // shadow must never suppress a visible chest or its tray.
         if (!isBoxOnScreen(&location, width, height)) return false;
-        // Optional scenery follows both travelers and NPCs. Let the detail
-        // ramp absorb map entry and short dips below the crowd threshold.
-        if (GAME_STATE || (POLLED_INPUT & InputButtons::BUTTON_R2) || light.detail < 6 ||
+        // Admit optional scenery only after entry in uncrowded fields.
+        if (GAME_STATE || (POLLED_INPUT & InputButtons::BUTTON_R2) || light.age < 6 || light.visible > 3 ||
             IceSurface::interior() != IceSurface::Material::Ordinary)
             return true;
         auto* base = static_cast<uint32_t*>(libgs_GsGetWorkBase());

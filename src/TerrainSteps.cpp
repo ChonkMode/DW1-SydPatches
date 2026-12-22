@@ -1,43 +1,57 @@
 #include "TerrainShadow.hpp"
 
-#include "IceSurface.hpp"
 #include "Math.hpp"
 
 namespace TerrainShadow
 {
-    bool crowd(const POLY_FT4& anchor, void* bucket, uint32_t* base, int opacity, bool tamer)
+    // Disconnected wing tips can leave dots. Keep the component with the
+    // most coverage weighted by opacity. Each span enters the queue once.
+    void Silhouette::keepBody()
     {
-        if (IceSurface::floorLoaded != CURRENT_SCREEN) return false;
-        int x = (anchor.x0 + anchor.x3) >> 1;
-        int y = (anchor.y0 + anchor.y3) >> 1;
-        auto c = footprint(anchor);
-        int dx = tamer ? max(-6, min(6, 2 * c.dx)) : 0;
-        // Rounded anchor coordinates can alternate by a pixel while
-        // walking. Keep a consistent rise and tone for each direction.
-        int dy = tamer ? (c.dy < 0 ? -6 : c.dy > 0 ? 6 : 0) : 5;
-        for (int attempt = 0; attempt < 2; ++attempt) {
-            int center = y + (tamer ? dy : attempt ? 0 : c.dy);
-            int h = tamer ? 4 + abs(dy) : 2 + dy;
-            auto band = contactBand(x, center, h);
-            int l = band.left, r = band.right;
-            if (r - l >= 8) {
-                // Anchor the tamer's first strip at the feet. Limit the
-                // remaining steps to this platform, with at least two
-                // shared pixels between consecutive strips.
-                dx = max(-((x - l) >> 1), min((r - 1 - x) >> 1, dx));
-                int midX = x + (tamer ? dx : c.dx);
-                int radius = tamer ? max(8, min(9, c.w >> 1)) : min(18, c.w);
-                // Only the shortened partner's caps overlap the middle.
-                // Limit the combined tone to 36 + 27 in that case.
-                if (!tamer && attempt) opacity = min(opacity, 36);
-                Steps{midX, center, dx, dy, radius, l, r, tamer}.emit(bucket, base, opacity);
-                return true;
-            }
-            // A tip just beyond a ledge need not cost the whole cast.
-            // Keep the skew but shorten the rise, centering the partner.
-            dy = tamer ? dy * 2 / 3 : 3;
+        // A single overlapping chain needs no component search.
+        int i = begin;
+        for (; i < end; i += 2) {
+            auto& row = spans[i];
+            if (!row.opacity || spans[i+1].opacity ||
+                (i != begin && (spans[i-2].right < row.left || spans[i-2].left > row.right))) break;
         }
-        // Retain the original, smaller contact at tight edges.
-        return GroundBand{x, y + (c.dy >> 1), c.dx, c.w}.emit(bucket, base, opacity);
+        if (i == end) return;
+        static_assert(4 * half <= 256);
+        uint8_t order[4 * half];
+        int tail = 0;
+        int best = 0, first = 0, last = 0;
+        for (int i = begin; i < end; ++i) {
+            if (spans[i].opacity <= 0) continue;
+            int start = tail;
+            int score = 0;
+            spans[i].opacity = -spans[i].opacity;
+            order[tail++] = i;
+            for (int head = start; head < tail; ++head) {
+                int index = order[head];
+                auto& current = spans[index];
+                score -= current.score();
+                int row = index & ~1;
+                for (int next = row - 2; next <= row + 2; next += 4) {
+                    if (next < begin || next >= end) continue;
+                    for (int j = next; j < next + 2; ++j) {
+                        auto& adjacent = spans[j];
+                        if (adjacent.opacity <= 0 || adjacent.left > current.right || adjacent.right < current.left)
+                            continue;
+                        adjacent.opacity = -adjacent.opacity;
+                        order[tail++] = j;
+                    }
+                }
+            }
+            if (score > best) {
+                first = start;
+                last = tail;
+                best = score;
+            }
+        }
+        for (int i = 0; i < tail; ++i) {
+            auto& opacity = spans[order[i]].opacity;
+            opacity = i >= first && i < last ? -opacity : 0;
+        }
     }
+
 }

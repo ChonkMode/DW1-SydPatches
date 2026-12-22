@@ -1,11 +1,11 @@
 #include "TerrainShadow.hpp"
 
 #include "Math.hpp"
+#include "Map.hpp"
 
 namespace TerrainShadow
 {
     Light light;
-    Entity* fadingNpc;
 
     int partnerHeight(int height, int reach, int weight, int& opacity, int radius)
     {
@@ -36,7 +36,7 @@ namespace TerrainShadow
 
     static constexpr IdSet daylight(exposed);
 
-    static void adjustDirection(int id, int incident)
+    static void adjustDirection(int id, int incident, bool outdoors)
     {
         // Only the flooded TUNN07 and TUNN08 rooms have a bright lava
         // bank at lower right but no downward light. Their cameras differ.
@@ -61,17 +61,29 @@ namespace TerrainShadow
             light.strength = max(48, light.strength);
             return;
         }
-        if (!daylight.contains(id) || (MAP_ENTRIES[id].flags & 0x40)) return;
-        // Fade into the existing three-light direction during twilight.
-        // Keep a common west-to-east sweep across changes of camera.
-        int minute = HOUR * 60 + MINUTE;
-        int fade = min(120, min(minute - 360, 1200 - minute));
-        if (fade <= 0) return;
-        int noon = minute - 720;
-        int shorten = max(0, 360 - abs(noon)) >> 2;
-        int drift = max(-300, min(300, noon)) * fade / 480;
-        light.x = max(-288, min(288, light.x - ((light.x * shorten) >> 8) + drift));
-        light.z -= (light.z * shorten) >> 8;
+        if (outdoors) skyCycle();
+    }
+
+    void updateDetail()
+    {
+        int visible = 0;
+        for (auto* actor : ENTITY_TABLE.table) {
+            if (!actor) continue;
+            if (actor->isOnMap == 2 || (actor->isOnMap && actor->isOnScreen)) ++visible;
+        }
+        light.visible = visible;
+        // Both travelers retain their full silhouette even during entry.
+        // NPCs move from posed to clipped contacts at four active slots.
+        light.detail = 8;
+        light.npcDetail = visible >= 5 ? 2 : visible == 4 ? 3 : visible == 3 ? 5 : 8;
+    }
+
+    bool crowd(const POLY_FT4& anchor, void* bucket, uint32_t* base, int opacity)
+    {
+        int x = (anchor.x0 + anchor.x3) >> 1;
+        int y = (anchor.y0 + anchor.y3) >> 1;
+        auto c = footprint(anchor);
+        return GroundBand{x, y + max(-1, min(2, c.dy >> 1)), c.dx, c.w}.emit(bucket, base, opacity);
     }
 
     void beginFrame()
@@ -89,7 +101,11 @@ namespace TerrainShadow
         // A unit direction contributes in proportion to incident light on a
         // horizontal surface. Up-light is fill. Opposing casts cancel laterally.
         int total = 0, x = 0, z = 0;
-        for (const auto& l : LIGHT_DATA) {
+        // Outdoor shadows use the original RGB weights. The native
+        // palette switches at 06, 16 and 20 cannot step the cast.
+        bool outdoors = daylight.contains(map) && !(MAP_ENTRIES[map].flags & 0x40);
+        for (int i = 0; i < 3; ++i) {
+            const auto& l = outdoors ? mapLights[i] : LIGHT_DATA[i];
             if (l.y <= 0) continue;
             const int intensity = l.r + 2 * l.g + l.b;
             if (!intensity) continue;
@@ -102,28 +118,8 @@ namespace TerrainShadow
         light.x = x / max(1, total);
         light.z = z / max(1, total);
         light.strength = min(60, 18 + total / 12);
-        adjustDirection(CURRENT_SCREEN, total);
-
-        // With both travelers present the third active slot is the NPC.
-        // Only this actor should fade, never the new arrival.
-        Entity* last = nullptr;
-        int visible = 0;
-        for (auto* actor : ENTITY_TABLE.table) {
-            if (!actor) continue;
-            if (actor->isOnMap == 2 || (actor->isOnMap && actor->isOnScreen)) {
-                last = actor;
-                ++visible;
-            }
-        }
-        light.visible = visible;
-        if (visible <= 3) fadingNpc = last;
-        // Spend at most two draws stepping down at four. Five actors
-        // require immediate compact casts and the full recovery delay.
-        int target = visible == 4 ? max(3, min(5, light.detail - 1)) : visible == 3 ? 6 : 8;
-        light.detail = visible >= 5 ? 0 : min(target, light.detail + 1);
-        if (light.detail < 5) light.npcDetail = 0;
-        // Ease back from zero more gently than fading an existing NPC.
-        else if (light.detail == 5) light.npcDetail = visible == 4 ? 3 : 2;
-        else light.npcDetail = min(visible == 3 ? 5 : 8, light.npcDetail + 1);
+        light.moon = 0;
+        adjustDirection(map, total, outdoors);
+        updateDetail();
     }
 }

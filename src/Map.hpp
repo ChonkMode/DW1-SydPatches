@@ -4,6 +4,9 @@
 #include "extern/libgte.hpp"
 #include "extern/stddef.hpp"
 
+// Authored field lights before the native time-of-day RGB multiplier.
+extern dtl::array<GsF_LIGHT, 3> mapLights;
+
 extern "C"
 {
     int16_t getMapRotation();

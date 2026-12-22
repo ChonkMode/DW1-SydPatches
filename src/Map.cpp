@@ -83,8 +83,12 @@ namespace
     uint8_t daytimeTransitionTarget;
     uint8_t currentTimeOfDay;
     dtl::array<RGB5551*, 3> mapCluts;
-    dtl::array<GsF_LIGHT, 3> mapLights;
+}
 
+dtl::array<GsF_LIGHT, 3> mapLights;
+
+namespace
+{
     uint16_t deathMap;
     uint16_t deathMapExit;
 

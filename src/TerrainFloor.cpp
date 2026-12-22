@@ -35,57 +35,48 @@ namespace TerrainShadow
         int xx = anchor.x1 - anchor.x0, xz = anchor.x2 - anchor.x0;
         int yx = anchor.y1 - anchor.y0, yz = anchor.y2 - anchor.y0;
         int w = max(5, min(18, extent(xx, xz)));
-        // Spread compact contacts laterally to approximate the lost limbs.
-        // At level four restore most of the vertical reach before
-        // swapping the compact contact for the full-size ellipse.
-        bool compact = light.detail <= 3;
-        if (compact) w += 3;
-        else if (light.detail == 4) w = min(18, w + 3);
-        int cap = compact ? 4 : light.detail == 4 ? 9 : 10;
-        int h = max(3, min(cap, extent(yx, yz)));
+        int h = max(3, min(10, extent(yx, yz)));
         // Never move the center more than half a radius from the feet.
         int dx = (xx * light.x + xz * light.z + 512) >> 10;
         int dy = (yx * light.x + yz * light.z + 512) >> 10;
         return {max(-w / 2, min(w / 2, dx)), max(-h / 2, min(h / 2, dy)), w, h};
     }
 
-    void Silhouette::contact(const POLY_FT4& anchor, int x, int opacity, bool companion)
+    void Silhouette::contact(const POLY_FT4& anchor, int opacity)
     {
         auto c = footprint(anchor);
-        // As the NPC returns and the tamer regains limb sweeps, narrow
-        // contacts can look too faint and wide ones too dark. Adjust
-        // only this last recovery draw, scaling by 76/64 to 58/64.
-        // Preserve faint contacts with only one five-bit tone step.
-        if (companion && light.detail == 5 && light.visible == 3 && opacity >= 16)
-            opacity = (opacity * min(76, 112 - 3 * c.w)) >> 6;
-        cover(x + c.dx, half + c.dy, c.w, c.h, opacity);
+        cover(c.dx, half + c.dy, c.w, c.h, opacity);
     }
 
-    Floor contactBand(int x, int center, int height)
+    bool clipFloor(Floor* floor, int top, int anchor, const Silhouette& shadow)
     {
-        int mid = center + MAP_HEIGHT * 64;
-        int dx = MAP_WIDTH * 64;
-        if (mid >= height && mid + height <= MAP_HEIGHT * 128) {
-            auto band = IceSurface::commonFloor(x + dx, mid - height, mid + height);
-            if (band.endY == mid + height)
-                return {static_cast<int16_t>(band.left - dx), static_cast<int16_t>(band.right - dx)};
-        }
-        return {};
-    }
-
-    void clipFloor(Floor* floor, int top, int anchor, const Silhouette& shadow)
-    {
-        if (IceSurface::floorLoaded != CURRENT_SCREEN) return;
         // Include every intervening row back to the feet, even when
         // the visible cast lies entirely on one side of the anchor.
         int dx = MAP_WIDTH * 64;
         int y = top + MAP_HEIGHT * 64;
         int first = max(-y, min(half, shadow.begin >> 1));
         int end = min(MAP_HEIGHT * 128 - y, max(half + 1, shadow.end >> 1));
+        // On an open platform the same interval covers every occupied
+        // pixel. Prove it from the linear edges before decoding per row.
+        if (IceSurface::floorLoaded == CURRENT_SCREEN &&
+            first <= min(half, shadow.begin >> 1) && end >= max(half + 1, shadow.end >> 1)) {
+            auto band = IceSurface::commonFloor(anchor + dx, y + first, y + end);
+            if (band.endY == y + end) {
+                int l = band.left - dx - anchor, r = band.right - dx - anchor;
+                int i = shadow.begin;
+                for (; i < shadow.end; ++i) {
+                    if (shadow.spans[i].left < l || shadow.spans[i].right > r) break;
+                }
+                if (i == shadow.end) return false;
+            }
+        }
+        for (int i = 0; i < 2 * half; ++i) floor[i] = {1024, -1024};
+        if (IceSurface::floorLoaded != CURRENT_SCREEN) return true;
         for (int i = first; i < end; ++i) {
             auto band = IceSurface::drySpan(anchor + dx, y + i);
             floor[i].left = band.left - dx;
             floor[i].right = band.right - dx;
         }
+        return true;
     }
 }

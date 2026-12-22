@@ -22,15 +22,17 @@ namespace TerrainShadow
     };
 
     constexpr int half = 40;
-    struct Span
+    // Relative to the foot. Mesh centers lie within 80 px, caps extend
+    // by at most 24 and corner joins by one more. Store one word per span.
+    struct alignas(4) Span
     {
-        int16_t left = 1024;
-        int16_t right = -1024;
+        int8_t left = 127;
+        int8_t right = -127;
         int8_t opacity = 0; // 1..60 when active, negated during traversal
         uint8_t edgeLimit = 5;
         int score() const { return (right - left) * opacity; }
     };
-    static_assert(sizeof(Span) == 6);
+    static_assert(sizeof(Span) == 4);
     struct Joint
     {
         int16_t x, y;
@@ -45,17 +47,15 @@ namespace TerrainShadow
         int end = 0;
 
         void cover(int x, int y, int w, int h, int opacity);
-        void contact(const POLY_FT4& anchor, int x, int opacity, bool companion);
+        void contact(const POLY_FT4& anchor, int opacity);
         void sweep(const Joint& a, const Joint& b);
         void keepBody();
         void connectLimbs();
     };
     struct Floor
     {
-        int16_t left = 1024;
-        int16_t right = -1024;
+        int16_t left, right;
     };
-    Floor contactBand(int x, int center, int height);
     struct Strip
     {
         int core, rim, edge;
@@ -65,9 +65,12 @@ namespace TerrainShadow
     struct Light
     {
         int x, z, strength, detail, npcDetail, visible, age;
+        int moon;
     };
     extern Light light;
-    extern Entity* fadingNpc;
+    void updateDetail();
+    void skyCycle();
+    void moonEdge(Strip& strip, int width);
     int partnerHeight(int height, int reach, int weight, int& opacity, int radius);
     bool simple(DigimonType type);
     struct Contact
@@ -81,15 +84,9 @@ namespace TerrainShadow
         int x, y, offset, radius;
         bool emit(void* bucket, uint32_t* base, int opacity) const;
     };
-    struct Steps
-    {
-        int midX, center, dx, dy, radius, l, r;
-        bool tamer;
-        void emit(void* bucket, uint32_t* base, int opacity) const;
-    };
-    bool crowd(const POLY_FT4& anchor, void* bucket, uint32_t* base, int opacity, bool tamer);
+    bool crowd(const POLY_FT4& anchor, void* bucket, uint32_t* base, int opacity);
     bool prepareChest(const Vector& location, int width, int height);
-    void clipFloor(Floor* floor, int top, int anchor, const Silhouette& shadow);
+    bool clipFloor(Floor* floor, int top, int anchor, const Silhouette& shadow);
     void beginFrame();
     // center.pad packs the unlinked radius in bits 0–8 and the reduction
     // for a swept partner part in bits 9–15.
