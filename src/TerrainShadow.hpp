@@ -5,6 +5,22 @@
 
 namespace TerrainShadow
 {
+    // Classify the game's map and species IDs at compile time. Emit
+    // one bit per ID instead of a chain of comparisons in the field.
+    struct IdSet
+    {
+        unsigned char bits[32]{};
+        constexpr explicit IdSet(bool (*include)(int))
+        {
+            for (int id = 0; id < 256; ++id)
+                if (include(id)) bits[id >> 3] |= 1u << (id & 7);
+        }
+        constexpr bool contains(unsigned id) const
+        {
+            return id < 256 && (bits[id >> 3] & (1u << (id & 7)));
+        }
+    };
+
     constexpr int half = 40;
     struct Span
     {
@@ -29,7 +45,7 @@ namespace TerrainShadow
         int end = 0;
 
         void cover(int x, int y, int w, int h, int opacity);
-        void contact(const POLY_FT4& anchor, int x, int opacity);
+        void contact(const POLY_FT4& anchor, int x, int opacity, bool companion);
         void sweep(const Joint& a, const Joint& b);
         void keepBody();
         void connectLimbs();
@@ -39,6 +55,7 @@ namespace TerrainShadow
         int16_t left = 1024;
         int16_t right = -1024;
     };
+    Floor contactBand(int x, int center, int height);
     struct Strip
     {
         int core, rim, edge;

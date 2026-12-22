@@ -74,10 +74,9 @@ namespace IceSurface
     int bands(const Region& box, Region* out);
     struct Span { int left, right, endY; };
     bool indexDry(const unsigned char* data, int length, unsigned short* index);
-    Span drySpan(const unsigned char* run, int x, int y, int left, int right);
+    Span drySpan(int x, int y);
+    // In background pixels. endY marks the first unverified row.
     Span commonFloor(int x, int top, int bottom);
-    // A complete strip in map-centered coordinates, or an empty span.
-    Span contactBand(int x, int center, int height);
     Span span(int x, int y, int left, int right);
     // Input coordinates are relative to the center of the map background.
     bool reflective(int x, int y);

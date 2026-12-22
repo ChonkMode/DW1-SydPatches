@@ -83,7 +83,7 @@ namespace TerrainShadow
         // Detail four retains a reduced tamer, five the full tamer and a
         // larger partner contact. Restore the partner skeleton at six.
         bool contact = compact || (companion && light.detail < 6) || simple(entity.type);
-        if (contact) shadow.contact(anchor, footX, strength);
+        if (contact) shadow.contact(anchor, footX, strength, companion);
         int pitch = contact ? 0 : groundPitch();
         int minimum = split ? 1 : 26;
         auto* model = getDigimonData(entity.type);

@@ -25,7 +25,7 @@ namespace TerrainShadow
 
     // Restrict the clock to exposed paths and plazas. Several caves and
     // shaded forests also have outdoor palettes, so the flag alone won't do.
-    static bool exposed(int id)
+    static constexpr bool exposed(int id)
     {
         return id == 0 || id == 1 || (id >= 109 && id <= 111) || // Native Forest
                id == 5 || id == 6 || id == 8 || id == 11 || id == 12 || // shores
@@ -33,6 +33,8 @@ namespace TerrainShadow
                (id >= 69 && id <= 78) || id == 131 || // Gear Savanna
                (id >= 168 && id <= 204); // File City
     }
+
+    static constexpr IdSet daylight(exposed);
 
     static void adjustDirection(int id, int incident)
     {
@@ -59,7 +61,7 @@ namespace TerrainShadow
             light.strength = max(48, light.strength);
             return;
         }
-        if (!exposed(id) || (MAP_ENTRIES[id].flags & 0x40)) return;
+        if (!daylight.contains(id) || (MAP_ENTRIES[id].flags & 0x40)) return;
         // Fade into the existing three-light direction during twilight.
         // Keep a common west-to-east sweep across changes of camera.
         int minute = HOUR * 60 + MINUTE;

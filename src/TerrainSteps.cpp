@@ -18,7 +18,7 @@ namespace TerrainShadow
         for (int attempt = 0; attempt < 2; ++attempt) {
             int center = y + (tamer ? dy : attempt ? 0 : c.dy);
             int h = tamer ? 4 + abs(dy) : 2 + dy;
-            auto band = IceSurface::contactBand(x, center, h);
+            auto band = contactBand(x, center, h);
             int l = band.left, r = band.right;
             if (r - l >= 8) {
                 // Anchor the tamer's first strip at the feet. Limit the

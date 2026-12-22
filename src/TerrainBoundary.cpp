@@ -5,6 +5,15 @@
 
 namespace IceSurface
 {
+    // Only the aligned atlas copy is decoded. Four-byte headers and
+    // eight-byte edge pairs preserve that alignment across records.
+    [[gnu::always_inline]] static inline int firstRow(const uint8_t* p)
+    {
+        uint16_t y;
+        __builtin_memcpy(&y, __builtin_assume_aligned(p, 4), sizeof(y));
+        return y;
+    }
+
     // A dry record stores first Y, height, payload size and paired
     // fixed-point left/right edges. Index every fourth row so the
     // 256 slots cover up to 1024 pixel rows.
@@ -14,7 +23,7 @@ namespace IceSurface
         int y = 0;
         for (int p = 4; p < length; p += 4 + data[p+3]) {
             int end = y + data[p+2];
-            if ((data[p] + 256*data[p+1]) != y || end <= y || end > 1024 ||
+            if (firstRow(data + p) != y || end <= y || end > 1024 ||
                 (data[p+3] & 7) || p+4+data[p+3] > length)
                 return false;
             for (int row = (y+3) >> 2; 4*row < end; ++row) index[row] = p;
@@ -35,21 +44,22 @@ namespace IceSurface
         return (base + slope * (slope < 0 ? first : last)) >> 8;
     }
 
-    Span drySpan(const uint8_t* run, int x, int y, int left, int right)
+    // Both floor callers need the complete interval nearest the feet.
+    // The offline encoder already confines every endpoint to the map.
+    Span drySpan(int x, int y)
     {
+        auto* run = FLOOR_ATLAS.data + FLOOR_ATLAS.index[y >> 2];
         int delta;
-        while ((delta = y - run[0] - 256*run[1]) >= run[2]) run += 4 + run[3];
+        while ((delta = y - firstRow(run)) >= run[2]) run += 4 + run[3];
         Span result{0, 0, y + 1};
         int distance = 2048;
         auto* end = run + 4 + run[3];
         for (auto* p = run + 4; p < end; p += 8) {
             int l = endpoint(p, delta, delta), r = endpoint(p+4, delta, delta);
-            if (l >= right) break;
-            if (r <= left) continue;
             int d = x < l ? l - x : x >= r ? x - r + 1 : 0;
             if (d >= distance) continue;
-            result.left = max(l, left);
-            result.right = min(r, right);
+            result.left = l;
+            result.right = r;
             distance = d;
             if (d == 0) break;
         }
@@ -61,7 +71,7 @@ namespace IceSurface
         auto* run = FLOOR_ATLAS.data + FLOOR_ATLAS.index[top >> 2];
         int left = 0, right = MAP_WIDTH * 128;
         while (top < bottom) {
-            int y = run[0] + 256 * run[1];
+            int y = firstRow(run);
             int end = min(bottom, y + run[2]);
             auto* p = run + 4;
             run = p + run[3];
@@ -81,21 +91,5 @@ namespace IceSurface
             if (p == run) break;
         }
         return {left, right, top};
-    }
-
-    Span contactBand(int x, int center, int height)
-    {
-        int mid = center + MAP_HEIGHT * 64;
-        if (mid >= height && mid + height <= MAP_HEIGHT * 128) {
-            int origin = MAP_WIDTH * 64;
-            auto band = commonFloor(x + origin, mid - height, mid + height);
-            if (band.endY == mid + height) {
-                band.left -= origin;
-                band.right -= origin;
-                band.endY -= MAP_HEIGHT * 64;
-                return band;
-            }
-        }
-        return {};
     }
 }

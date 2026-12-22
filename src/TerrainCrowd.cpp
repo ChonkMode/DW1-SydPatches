@@ -13,7 +13,6 @@ namespace TerrainShadow
         if (IceSurface::floorLoaded != CURRENT_SCREEN) return false;
         int dx = MAP_WIDTH * 64;
         int l = x + offset - radius + dx, r = l + radius * 2;
-        auto& atlas = IceSurface::FLOOR_ATLAS;
         // At most 11 rows (-6 through +4) for a four-pixel half-height.
         constexpr int rows = 11;
         int bottom = y + MAP_HEIGHT * 64 + 5;
@@ -22,8 +21,7 @@ namespace TerrainShadow
         l = max(l, common.left);
         r = min(r, common.right);
         for (int row = common.endY; row < bottom; ++row) {
-            auto run = atlas.data + atlas.index[row >> 2];
-            auto band = IceSurface::drySpan(run, x + dx, row, 0, dx * 2);
+            auto band = IceSurface::drySpan(x + dx, row);
             l = max(l, band.left);
             r = min(r, band.right);
         }

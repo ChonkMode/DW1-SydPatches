@@ -5,13 +5,20 @@
 
 namespace TerrainShadow
 {
-    bool simple(DigimonType type)
+    static constexpr bool compactSpecies(int id)
     {
+        auto type = static_cast<DigimonType>(id);
         using enum DigimonType;
         return type == BOTAMON || type == KOROMON || type == PUNIMON || type == TSUNOMON ||
                type == POYOMON || type == TOKOMON || type == YURAMON || type == TANEMON ||
                type == NUMEMON || type == NPC_NUMEMON || type == GEREMON ||
                type == BAKEMON || type == NPC_BAKEMON || type == SOULMON || type == DEMIMERAMON;
+    }
+
+    bool simple(DigimonType type)
+    {
+        static constexpr IdSet compact(compactSpecies);
+        return compact.contains(static_cast<unsigned>(type));
     }
 
     // The two sides of the ground quad already project a diameter along
@@ -21,13 +28,6 @@ namespace TerrainShadow
         a = abs(a);
         b = abs(b);
         return (max(a, b) * 2 + min(a, b)) * 7 >> 5;
-    }
-
-    int groundPitch()
-    {
-        auto& view = libgs_REFERENCE_MATRIX;
-        int x = abs(view.m10), z = abs(view.m12);
-        return max(x, z) + (min(x, z) >> 1);
     }
 
     Contact footprint(const POLY_FT4& anchor)
@@ -49,10 +49,28 @@ namespace TerrainShadow
         return {max(-w / 2, min(w / 2, dx)), max(-h / 2, min(h / 2, dy)), w, h};
     }
 
-    void Silhouette::contact(const POLY_FT4& anchor, int x, int opacity)
+    void Silhouette::contact(const POLY_FT4& anchor, int x, int opacity, bool companion)
     {
         auto c = footprint(anchor);
+        // As the NPC returns and the tamer regains limb sweeps, narrow
+        // contacts can look too faint and wide ones too dark. Adjust
+        // only this last recovery draw, scaling by 76/64 to 58/64.
+        // Preserve faint contacts with only one five-bit tone step.
+        if (companion && light.detail == 5 && light.visible == 3 && opacity >= 16)
+            opacity = (opacity * min(76, 112 - 3 * c.w)) >> 6;
         cover(x + c.dx, half + c.dy, c.w, c.h, opacity);
+    }
+
+    Floor contactBand(int x, int center, int height)
+    {
+        int mid = center + MAP_HEIGHT * 64;
+        int dx = MAP_WIDTH * 64;
+        if (mid >= height && mid + height <= MAP_HEIGHT * 128) {
+            auto band = IceSurface::commonFloor(x + dx, mid - height, mid + height);
+            if (band.endY == mid + height)
+                return {static_cast<int16_t>(band.left - dx), static_cast<int16_t>(band.right - dx)};
+        }
+        return {};
     }
 
     void clipFloor(Floor* floor, int top, int anchor, const Silhouette& shadow)
@@ -64,10 +82,8 @@ namespace TerrainShadow
         int y = top + MAP_HEIGHT * 64;
         int first = max(-y, min(half, shadow.begin >> 1));
         int end = min(MAP_HEIGHT * 128 - y, max(half + 1, shadow.end >> 1));
-        const auto& atlas = IceSurface::FLOOR_ATLAS;
         for (int i = first; i < end; ++i) {
-            auto* run = atlas.data + atlas.index[(y + i) >> 2];
-            auto band = IceSurface::drySpan(run, anchor + dx, y + i, 0, dx * 2);
+            auto band = IceSurface::drySpan(anchor + dx, y + i);
             floor[i].left = band.left - dx;
             floor[i].right = band.right - dx;
         }
