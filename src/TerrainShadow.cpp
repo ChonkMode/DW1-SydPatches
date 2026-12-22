@@ -54,6 +54,8 @@ namespace TerrainShadow
         auto material = IceSurface::interior();
         bool omitBlob = material == IceSurface::Material::Dry;
         if (!detail) return omitBlob;
+        bool fading = light.detail == 5 && !tamer && !companion;
+        if (fading && &entity != fadingNpc) return omitBlob;
         auto index = ENTITY_TABLE.getEntityIndex(&entity);
         if (!index.has_value() || owners[*index] != &entity || types[*index] != entity.type) return omitBlob;
         auto* base = static_cast<uint32_t*>(libgs_GsGetWorkBase());
@@ -71,15 +73,16 @@ namespace TerrainShadow
         if (ice && IceSurface::reflective(footX, footY)) strength = (strength * 3) >> 2;
         // Keep the full shoreline and surface-finish paths. On ordinary
         // ground and ice, hold the same cast at four and five travelers.
-        bool compact = light.detail <= 3;
+        bool compact = light.detail <= 3 || fading;
         if (compact && (ice || material == IceSurface::Material::Ordinary) &&
             crowd(anchor, bucket, base, strength, tamer))
             return true;
         bool split = light.detail >= 5;
         Silhouette shadow;
         // Tight edges, shorelines and finished floors need per-row clipping.
-        // Restore the player's pose one draw before the partner's.
-        bool contact = compact || (companion && !split) || simple(entity.type);
+        // Detail four retains a reduced tamer, five the full tamer and a
+        // larger partner contact. Restore the partner skeleton at six.
+        bool contact = compact || (companion && light.detail < 6) || simple(entity.type);
         if (contact) shadow.contact(anchor, footX, strength);
         int pitch = contact ? 0 : groundPitch();
         int minimum = split ? 1 : 26;

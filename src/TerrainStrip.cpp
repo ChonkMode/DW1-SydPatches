@@ -19,9 +19,9 @@ namespace TerrainShadow
             int a = max(l, px - w), b = min(r, px + w);
             int halfHeight = tamer ? 4 : 3 - abs(step);
             int top = center + step * dy / divisor - halfHeight;
-            // At full rise only two strips overlap. Short casts may
-            // overlap all four, so cap the cumulative tone there.
-            int shade = tamer ? min(abs(dy) == 6 ? 27 : 16, (opacity * 5) >> 3)
+            // Limit the cumulative tone for two, three or four
+            // overlapping strips as vertical room diminishes.
+            int shade = tamer ? min(abs(dy) == 6 ? 27 : dy ? 21 : 16, (opacity * 5) >> 3)
                               : opacity - abs(step) * (opacity >> 2);
             *out++ = 0x62000000 | max(8, shade) * 0x010101;
             *out++ = static_cast<uint16_t>(a) | (static_cast<uint32_t>(top) << 16);

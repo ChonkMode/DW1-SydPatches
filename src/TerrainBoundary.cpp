@@ -82,4 +82,20 @@ namespace IceSurface
         }
         return {left, right, top};
     }
+
+    Span contactBand(int x, int center, int height)
+    {
+        int mid = center + MAP_HEIGHT * 64;
+        if (mid >= height && mid + height <= MAP_HEIGHT * 128) {
+            int origin = MAP_WIDTH * 64;
+            auto band = commonFloor(x + origin, mid - height, mid + height);
+            if (band.endY == mid + height) {
+                band.left -= origin;
+                band.right -= origin;
+                band.endY -= MAP_HEIGHT * 64;
+                return band;
+            }
+        }
+        return {};
+    }
 }

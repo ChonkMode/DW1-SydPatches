@@ -50,6 +50,7 @@ namespace TerrainShadow
         int x, z, strength, detail, npcDetail, visible, age;
     };
     extern Light light;
+    extern Entity* fadingNpc;
     int partnerHeight(int height, int reach, int weight, int& opacity, int radius);
     bool simple(DigimonType type);
     struct Contact

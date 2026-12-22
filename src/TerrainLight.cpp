@@ -5,6 +5,7 @@
 namespace TerrainShadow
 {
     Light light;
+    Entity* fadingNpc;
 
     int partnerHeight(int height, int reach, int weight, int& opacity, int radius)
     {
@@ -101,19 +102,26 @@ namespace TerrainShadow
         light.strength = min(60, 18 + total / 12);
         adjustDirection(CURRENT_SCREEN, total);
 
-        // Pressure must take effect on the first crowded frame. Keep
-        // visible as measured and use detail as a recovery counter.
+        // With both travelers present the third active slot is the NPC.
+        // Only this actor should fade, never the new arrival.
+        Entity* last = nullptr;
         int visible = 0;
         for (auto* actor : ENTITY_TABLE.table) {
             if (!actor) continue;
-            if (actor->isOnMap == 2 || (actor->isOnMap && actor->isOnScreen)) ++visible;
+            if (actor->isOnMap == 2 || (actor->isOnMap && actor->isOnScreen)) {
+                last = actor;
+                ++visible;
+            }
         }
         light.visible = visible;
-        // At four or more actors keep both contacts stable. Detail four
-        // restores the tamer's reduced pose before the full skeletons and
-        // NPCs. A new rise in pressure restarts the delay.
-        int target = visible >= 5 ? 0 : visible == 4 ? 3 : visible == 3 ? 6 : 8;
-        light.detail = min(target, light.detail + 1);
-        light.npcDetail = light.detail < 5 ? 0 : min(visible == 3 ? 5 : 8, light.npcDetail + 1);
+        if (visible <= 3) fadingNpc = last;
+        // Spend at most two draws stepping down at four. Five actors
+        // require immediate compact casts and the full recovery delay.
+        int target = visible == 4 ? max(3, min(5, light.detail - 1)) : visible == 3 ? 6 : 8;
+        light.detail = visible >= 5 ? 0 : min(target, light.detail + 1);
+        if (light.detail < 5) light.npcDetail = 0;
+        // Ease back from zero more gently than fading an existing NPC.
+        else if (light.detail == 5) light.npcDetail = visible == 4 ? 3 : 2;
+        else light.npcDetail = min(visible == 3 ? 5 : 8, light.npcDetail + 1);
     }
 }

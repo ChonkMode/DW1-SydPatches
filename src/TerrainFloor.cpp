@@ -36,10 +36,12 @@ namespace TerrainShadow
         int yx = anchor.y1 - anchor.y0, yz = anchor.y2 - anchor.y0;
         int w = max(5, min(18, extent(xx, xz)));
         // Spread compact contacts laterally to approximate the lost limbs.
-        // Keep the intermediate pose's footprint close to that size.
+        // At level four restore most of the vertical reach before
+        // swapping the compact contact for the full-size ellipse.
         bool compact = light.detail <= 3;
         if (compact) w += 3;
-        int cap = compact ? 4 : light.detail < 5 ? 6 : 10;
+        else if (light.detail == 4) w = min(18, w + 3);
+        int cap = compact ? 4 : light.detail == 4 ? 9 : 10;
         int h = max(3, min(cap, extent(yx, yz)));
         // Never move the center more than half a radius from the feet.
         int dx = (xx * light.x + xz * light.z + 512) >> 10;
