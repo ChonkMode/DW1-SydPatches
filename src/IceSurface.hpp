@@ -6,9 +6,9 @@ namespace IceSurface
     [[gnu::always_inline]]
     constexpr bool fishing(int id) { return id == 6 || id == 8; }
 
-    // A map stores one set of intervals. Dry outlines exclude everything
-    // beyond their edges. Water and ice are patches in ordinary terrain.
-    enum class Material : unsigned char { Blocked, Dry, Ice, Water };
+    // Every map has floor vectors. Some add an authored outline and
+    // finish, others have a separate reflective ice or water mask.
+    enum class Material : unsigned char { Ordinary, Dry, Ice, Water };
 
     constexpr bool mansion(int id)
     {
@@ -35,14 +35,28 @@ namespace IceSurface
         if (id == 9 || id == 10 || id == 36 || id == 39 || id == 127 || id == 129 ||
             mansion(id) || emissive(id))
             return Material::Dry;
-        return Material::Blocked;
+        return Material::Ordinary;
     }
 
-    constexpr bool supported(int id) { return maskMaterial(id) != Material::Blocked; }
+    constexpr bool fieldMap(int id)
+    {
+        return id >= 0 && id < 255 && id != 50 && id != 61 && id != 65 &&
+               !(id >= 239 && id <= 246) && !(id >= 250 && id <= 252);
+    }
+
+    constexpr int floorCapacity = 1664;
+    struct alignas(4) FloorAtlas
+    {
+        unsigned char data[floorCapacity];
+        unsigned short index[256];
+    };
+    static_assert(sizeof(FloorAtlas) == 2176);
+    extern "C" FloorAtlas FLOOR_ATLAS;
+    extern int floorLoaded;
 
     constexpr bool inBackground(int id)
     {
-        return id == 5 || id == 12 || (id >= 51 && id <= 64) || (id >= 97 && id <= 104) || id == 136 || id >= 158;
+        return id == 5 || (id >= 97 && id <= 104) || id == 136 || id >= 158;
     }
 
     constexpr int capacity = 1344;
@@ -50,7 +64,6 @@ namespace IceSurface
     extern const unsigned char* carpetRows;
     void load(int id, const unsigned char* data, bool background);
     Material interior();
-    Material materialAt(int x, int y);
     bool active();
 
     struct Region

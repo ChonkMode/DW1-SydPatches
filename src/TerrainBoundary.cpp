@@ -7,14 +7,14 @@ namespace IceSurface
 {
     // A dry record stores first Y, height, payload size and paired
     // fixed-point left/right edges. Index every fourth row so the
-    // existing 224 slots cover up to 896 pixel rows.
+    // 256 slots cover up to 1024 pixel rows.
     bool indexDry(const uint8_t* data, int length, uint16_t* index)
     {
         if (data[2] != 1 || data[3] || (length & 3)) return false;
         int y = 0;
         for (int p = 4; p < length; p += 4 + data[p+3]) {
             int end = y + data[p+2];
-            if ((data[p] + 256*data[p+1]) != y || end <= y || end > 896 ||
+            if ((data[p] + 256*data[p+1]) != y || end <= y || end > 1024 ||
                 (data[p+3] & 7) || p+4+data[p+3] > length)
                 return false;
             for (int row = (y+3) >> 2; 4*row < end; ++row) index[row] = p;
@@ -27,8 +27,8 @@ namespace IceSurface
     {
         uint32_t word;
         __builtin_memcpy(&word, __builtin_assume_aligned(p, 4), sizeof(word));
-        int base = word >> 14;
-        int slope = static_cast<int32_t>(word << 18) >> 18;
+        int base = word >> 13;
+        int slope = static_cast<int32_t>(word << 19) >> 19;
         return (base + slope * delta) >> 8;
     }
 
@@ -48,6 +48,7 @@ namespace IceSurface
             result.left = max(l, left);
             result.right = min(r, right);
             distance = d;
+            if (d == 0) break;
         }
         return result;
     }

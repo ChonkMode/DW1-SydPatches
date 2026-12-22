@@ -1317,7 +1317,9 @@ extern "C"
         auto paletteCount = buff.read<uint32_t>();
 
         for (int32_t i = 0; i < paletteCount; i++) {
-            mapCluts[i] = reinterpret_cast<RGB5551*>(buff.buffer);
+            // Only the day cycle needs persistent pointers. Some
+            // backgrounds upload additional palettes after those three.
+            if (i < mapCluts.size()) mapCluts[i] = reinterpret_cast<RGB5551*>(buff.buffer);
             libgpu_LoadClut(buff.buffer, 0, 0x1E1 + i);
             buff.skip(sizeof(uint16_t) * 256);
         }

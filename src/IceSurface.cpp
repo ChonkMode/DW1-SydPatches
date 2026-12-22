@@ -5,7 +5,9 @@
 
 namespace IceSurface
 {
-    // Both encodings share the same bounded one-map cache and row index.
+    // MAP/TFS reads reuse GENERAL_BUFFER. Keep independent copies of
+    // the reflective bands and the vector floor for the current map.
+    int floorLoaded = -1;
     alignas(4) static uint8_t data[capacity];
     static uint16_t index[224];
     static int loaded = -1;
@@ -32,23 +34,25 @@ namespace IceSurface
     // both are ready, leave the original draw order and shadows in place.
     bool active() { return loaded == CURRENT_SCREEN && mirrors(interior()); }
 
+    // The builder chooses the larger of the available MAP and TFS
+    // sector tails after reserving the existing reflection data.
+    static constexpr uint8_t backgroundFloors[] = {
+#include "../compiled/floor-locations.inc"
+    };
+    static_assert(sizeof(backgroundFloors) == 32);
+
     void load(int id, const unsigned char* src, bool background)
     {
         if (!background) {
             loaded = -1;
+            floorLoaded = -1;
             carpetRows = nullptr;
         }
-        auto material = lookup(id);
-        if (material == Material::Blocked || inBackground(id) != background) return;
-        int length = src[0] + 256 * src[1];
-        int extra = hasCarpet(id) ? MAP_HEIGHT * 64 : 0;
-        if (length < 6 || length + extra > capacity) return;
-        memcpy(data, src, length + extra);
-        if (material == Material::Dry) {
-            if (!indexDry(data, length, index)) return;
-        }
-        else {
-            if (src[2] < 4 || !src[3]) return;
+        if (!fieldMap(id)) return;
+        if (mirrors(lookup(id)) && inBackground(id) == background) {
+            int length = src[0] + 256 * src[1];
+            if (length < 6 || length > capacity || src[2] < 4 || !src[3]) return;
+            memcpy(data, src, length);
             int y = 0;
             for (int p = 4; p < length; p += data[p + 1] + 2) {
                 if (p + 2 > length || p + 2 + data[p + 1] > length || (data[p + 1] & 1)) return;
@@ -58,9 +62,18 @@ namespace IceSurface
                 }
             }
             if (y != (128 * MAP_HEIGHT + data[2] - 1) / data[2]) return;
+            loaded = id;
+            src += length;
         }
-        loaded = id;
-        carpetRows = extra ? data + length : nullptr;
+        if (((backgroundFloors[id / 8] >> (id % 8)) & 1) != background) return;
+        int length = src[0] + 256 * src[1];
+        int extra = hasCarpet(id) ? MAP_HEIGHT * 64 : 0;
+        if (length < 8 || length + extra > floorCapacity) return;
+        auto& atlas = FLOOR_ATLAS;
+        memcpy(atlas.data, src, length + extra);
+        if (!indexDry(atlas.data, length, atlas.index)) return;
+        floorLoaded = id;
+        carpetRows = extra ? atlas.data + length : nullptr;
     }
 
     // Choose the interval nearest the anchor, never bridge a gap.
@@ -68,7 +81,6 @@ namespace IceSurface
     {
         Span result{0, 0, y + 4};
         if (loaded != CURRENT_SCREEN || y < 0 || y >= MAP_HEIGHT * 128) return result;
-        if (!data[3]) return drySpan(data + index[y >> 2], x, y, left, right);
         int row = y / data[2];
         result.endY = (row + 1) * data[2];
         auto* p = data + index[row];
@@ -108,14 +120,10 @@ namespace IceSurface
         return n;
     }
 
-    Material materialAt(int x, int y)
+    bool reflective(int x, int y)
     {
         x += MAP_WIDTH * 64;
         y += MAP_HEIGHT * 64;
-        auto covered = interior();
-        if (span(x, y, x, x + 1).right) return covered;
-        return covered == Material::Dry ? Material::Blocked : Material::Dry;
+        return span(x, y, x, x + 1).right != 0;
     }
-
-    bool reflective(int x, int y) { return mirrors(materialAt(x, y)); }
 } // namespace IceSurface

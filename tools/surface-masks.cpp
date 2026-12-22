@@ -167,41 +167,43 @@ static bool floorPixel(int id, int x, int y, int r, int g, int b)
     return false;
 }
 
-// Store each endpoint as an unsigned Q10.8 pixel coordinate and a
-// signed Q6.8 increment. Only join rows when every integer edge survives.
-using Edges = std::vector<int>;
+#include "floor-atlas.inc"
+
+// Each endpoint is a Q11.8 pixel coordinate and signed Q5.8 slope.
+// Intersect allowed slopes between all pairs of rows. A fit cannot
+// cross a neighbouring edge or collapse an interval, even on thin strips.
 static int floorDivide(int value, int divisor)
 {
     return value >= 0 ? value / divisor : -1 - (-value - 1) / divisor;
 }
 
-static Bytes dryMask(int map, int w, int h)
+static Bytes vectors(const Rows& rows, int w, int error)
 {
-    const bool bridge = map == 36 || map == 39 || map == 127 || map == 129;
-    std::vector<Edges> rows(h);
+    int h = rows.size();
+    auto lower = rows, upper = rows;
     for (int y = 0; y < h; ++y) {
-        bool covered = false;
-        for (int x = 0; x <= w; ++x) {
-            bool floor = x < w && (bridge ? canyon(map,x,y) : receivingFloor(map,x,y));
-            if (floor != covered) rows[y].push_back(x);
-            covered = floor;
+        const auto& e = rows[y];
+        for (size_t j = 0; j < e.size(); ++j) {
+            int bias = std::min(error/3,3);
+            int l = j ? (e[j-1]+e[j])/2+1 : 0;
+            int r = j+1 < e.size() ? (e[j]+e[j+1])/2 : w;
+            lower[y][j] = std::max(e[j]-error-(j%2 ? -bias : bias),l)*256;
+            upper[y][j] = std::min(e[j]+error+(j%2 ? bias : -bias),r)*256 + 255;
         }
     }
-
     Bytes bytes{0,0,1,0};
     for (int top = 0; top < h;) {
         int n = rows[top].size();
-        Edges lo(n,-8192), hi(n,8191);
+        if (n > 62) return {};
+        Edges lo(n,-4096), hi(n,4095);
         int end = top + 1;
-        for (; end < h && end - top < 255 && int(rows[end].size()) == n; ++end) {
-            // For any earlier row the two rounding intervals must overlap.
+        for (; end < h && end-top < 255 && int(rows[end].size()) == n; ++end) {
             auto low = lo, high = hi;
             bool valid = true;
             for (int j = 0; j < n && valid; ++j) {
                 for (int k = top; k < end; ++k) {
-                    int delta = (rows[end][j] - rows[k][j]) * 256;
-                    low[j] = std::max(low[j], -floorDivide(255-delta,end-k));
-                    high[j] = std::min(high[j], floorDivide(255+delta,end-k));
+                    low[j] = std::max(low[j], -floorDivide(upper[k][j]-lower[end][j],end-k));
+                    high[j] = std::min(high[j], floorDivide(upper[end][j]-lower[k][j],end-k));
                 }
                 valid = low[j] <= high[j];
             }
@@ -209,20 +211,24 @@ static Bytes dryMask(int map, int w, int h)
             lo.swap(low);
             hi.swap(high);
         }
-        if (n > 62) return {};
         bytes.push_back(top & 255);
         bytes.push_back(top >> 8);
         bytes.push_back(end - top);
         bytes.push_back(n*4);
         for (int j = 0; j < n; ++j) {
-            int step = (lo[j] + hi[j]) / 2;
-            int base = rows[top][j] * 256;
-            for (int k = top + 1; k < end; ++k)
-                base = std::max(base, rows[k][j]*256 - (k-top)*step);
-            if (base >= (1<<18)) return {};
-            unsigned packed = (unsigned(base) << 14) | (step & 0x3fff);
-            for (int k = top; k < end; ++k)
-                if (((base + (k-top)*step) >> 8) != rows[k][j]) return {};
+            int step = end == top + 1 ? 0 : (rows[end-1][j]-rows[top][j])*256/(end-top-1);
+            step = std::clamp(step,lo[j],hi[j]);
+            int a = lower[top][j], b = upper[top][j];
+            for (int k = top + 1; k < end; ++k) {
+                a = std::max(a, lower[k][j] - (k-top)*step);
+                b = std::min(b, upper[k][j] - (k-top)*step);
+            }
+            int origin = 0;
+            for (int k = top; k < end; ++k) origin += rows[k][j]*256 - (k-top)*step;
+            if (a > b) return {};
+            int base = std::clamp(origin / (end-top) + 128,a,b);
+            if (base >= (1<<19)) return {};
+            unsigned packed = (unsigned(base) << 13) | (step & 0x1fff);
             for (int i = 0; i < 4; ++i) bytes.push_back(packed >> (8*i));
         }
         top = end;
@@ -304,34 +310,34 @@ static void finishMask(Bytes& result, int map, int w, int h)
     }
 }
 
+static bool stage(const char* path, const Bytes& bytes)
+{
+    std::ofstream f(path,std::ios::binary|std::ios::app);
+    f.write(reinterpret_cast<const char*>(bytes.data()),bytes.size());
+    f.close();
+    return !!f;
+}
+
 int main()
 {
     std::ifstream exe("work/DIGIMON/SLUS_010.32",std::ios::binary);
+    Bytes locations(32);
     for (int id = 0; id < 256; ++id) {
-        if (!IceSurface::supported(id)) continue;
+        if (!IceSurface::fieldMap(id)) continue;
         char name[11]{}, tfs[96], path[96];
         exe.seekg(0x992d4+16*id);exe.read(name,10);
         std::snprintf(tfs,sizeof tfs,"work/DIGIMON/MAP/MAP%d/%s.TFS",id/15+1,name);
         std::snprintf(path,sizeof path,"work/DIGIMON/MAP/MAP%d/%s.MAP",id/15+1,name);
         auto bg=read(tfs), map=read(path);
-        if (bg.size() < 8 || map.empty()) return 1;
+        if (bg.size() < 8 || map.size() < 10000) return 1;
+        int setup = word(map,0);
+        int w = word(map,setup+144)*128, h = word(map,setup+148)*128;
+        if (w <= 0 || h <= 0 || w > 1280 || h > 1024 || word(map,setup-4)+10000 != map.size())
+            return 1;
+        auto art = artwork(map,bg,w,h);
+        auto plane = projectPlane(map,w,h);
+        if (art.empty() || plane.empty()) return 1;
 
-        // setupMap walks the MAP tile grid, skipping -1 entries. MAYO10 is
-        // sparse and YAKA17 has transposed TFS dimensions (4x5 vs 5x4).
-        auto word = [&](size_t i) {
-            return map.at(i) | map.at(i+1)<<8 | map.at(i+2)<<16 | unsigned(map.at(i+3))<<24;
-        };
-        auto setup = word(0);
-        auto width = word(setup + 144), height = word(setup + 148);
-        if (!width || !height || width > 15 || height > 7) return 1;
-        unsigned tiles = 0;
-        for (unsigned i = 0; i < width*height; ++i)
-            if (word(setup + 152 + 4*i) != 0xffffffffu) ++tiles;
-        if (bg.size() != 8u + bg[4]*512u + tiles*16388u) return 1;
-        if (id == 8 && (bg[0] != 6 || bg[2] != 4 || tiles != 23)) return 1;
-        const bool background = IceSurface::inBackground(id);
-        const auto& data = background ? bg : map;
-        const char* output = background ? tfs : path;
         // MAYO05 uses bit 15 on nonblack day and night colors. When the
         // dimmed map writes that bit, mask testing rejects the subsequent
         // reflection. All 48 sprites sharing this CLUT are opaque. Leave
@@ -346,25 +352,68 @@ int main()
             staged.close();
             if (!staged) return 1;
         }
-        auto room=std::min<size_t>(IceSurface::capacity,(-data.size())&2047);
-        bool done=false;
-        for (int step : {4,6,8,10,12}) {
-            const bool dry = IceSurface::maskMaterial(id) == IceSurface::Material::Dry;
-            auto rows = dry ? dryMask(id,width*128,height*128) : encode(id,bg,width*128,height*128,step);
-            if (rows.empty()) return 1;
-            finishMask(rows, id, width*128, height*128);
-            if (rows.size() > room) {
-                if (dry) break;
-                continue;
+
+        size_t a = (-map.size()) & 2047, b = (-bg.size()) & 2047;
+        auto material = IceSurface::maskMaterial(id);
+        if (material == IceSurface::Material::Ice || material == IceSurface::Material::Water) {
+            bool bgFirst = IceSurface::inBackground(id);
+            auto& room = bgFirst ? b : a;
+            Bytes wet;
+            for (int step : {4,6,8,10,12}) {
+                wet = encode(id,bg,w,h,step);
+                if (wet.empty()) return 1;
+                if (wet.size() <= std::min<size_t>(room,IceSurface::capacity)) break;
             }
-            std::ofstream f(output,std::ios::binary|std::ios::app);
-            f.write(reinterpret_cast<const char*>(rows.data()),rows.size());
-            f.close();
-            if(!f) return 1;
-            std::printf("%s %d rowsize %d bytes %zu/%zu\n",name,id,rows[2],rows.size(),room);
-            done=true;
-            break;
+            if (wet.size() > std::min<size_t>(room,IceSurface::capacity)) return 1;
+            finishMask(wet,id,w,h);
+            if (!stage(bgFirst ? tfs : path,wet)) return 1;
+            room -= wet.size();
         }
-        if(!done) {std::fprintf(stderr,"Mask does not fit %s (%zu)\n",output,room);return 1;}
+
+        size_t room = std::min<size_t>(IceSurface::floorCapacity,std::max(a,b));
+        bool authored = material == IceSurface::Material::Dry;
+        bool bridge = id == 36 || id == 39 || id == 127 || id == 129;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                int p = y*w+x;
+                plane[p] = authored ? (bridge ? canyon(id,x,y) : receivingFloor(id,x,y))
+                                    : plane[p] && (art[p] == 1 || (art[p] == 3 && plane[p] == 1));
+            }
+        Bytes data;
+        int radius = 2, error = authored ? 0 : 1;
+        for (;;) {
+            auto rows = outline(plane,w,h,radius);
+            // A handful of tight sectors cannot represent every narrow
+            // stair step. Simplify only the automatic traces here.
+            if (error >= 4 && !authored) {
+                for (auto& line : rows)
+                    for (int j = 0; j+1 < int(line.size());)
+                        if (line[j+1]-line[j] < (j%2 ? 2*error : error)) {
+                            line.erase(line.begin()+j,line.begin()+j+2);
+                            if(j) --j;
+                        } else ++j;
+            }
+            data = vectors(rows,w,error);
+            if (!data.empty()) {
+                finishMask(data,id,w,h);
+                if (data.size() <= room) break;
+            }
+            if (error >= 16) {
+                std::fprintf(stderr,"Floor does not fit %d %s %zu/%zu\n",id,name,data.size(),room);
+                return 1;
+            }
+            ++error;
+            // Complex authored gaps get a smaller border instead of smoothing.
+            if (authored) radius = 1;
+            else radius += 2;
+        }
+        if (b>a) locations[id/8] |= 1 << (id%8);
+        if (!stage(b>a ? tfs : path,data)) return 1;
+        std::printf("%s %d %s floor %zu/%zu radius %d error %d\n",name,id,
+                    b>a ? "TFS" : "MAP",data.size(),room,radius,error);
     }
+    std::ofstream table("compiled/floor-locations.inc");
+    for (auto bits : locations) table << int(bits) << ", ";
+    table.close();
+    return !table;
 }

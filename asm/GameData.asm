@@ -169,6 +169,8 @@ SHADOW_PARTS:
 ; override chest object data
 .org 0x80153408
 .area 0x80153cc8-.
+FLOOR_ATLAS:
+  .skip 2176
 
   .notice "Empty space left: " + (0x80153cc8-.) + " bytes"
 .endarea

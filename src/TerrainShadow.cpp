@@ -147,22 +147,20 @@ namespace TerrainShadow
         if (partner) shadow.connectLimbs();
 
         Floor boundary[half * 2];
-        clipFloor(boundary, root, footY - half, footX, shadow);
+        clipFloor(boundary, footY - half, footX, shadow);
 
         // Rows of a separate platform can be closest to the same X but
         // disconnected from the feet. Stop at the first break on each side.
-        if (omitBlob) {
-            for (int i = half; 2 * i > shadow.begin; --i) {
-                if (boundary[i-1].left >= boundary[i].right || boundary[i].left >= boundary[i-1].right) {
-                    shadow.begin = 2 * i;
-                    break;
-                }
+        for (int i = half; 2 * i > shadow.begin; --i) {
+            if (boundary[i-1].left >= boundary[i].right || boundary[i].left >= boundary[i-1].right) {
+                shadow.begin = 2 * i;
+                break;
             }
-            for (int i = half + 1; 2 * i < shadow.end; ++i) {
-                if (boundary[i-1].left >= boundary[i].right || boundary[i].left >= boundary[i-1].right) {
-                    shadow.end = 2 * i;
-                    break;
-                }
+        }
+        for (int i = half + 1; 2 * i < shadow.end; ++i) {
+            if (boundary[i-1].left >= boundary[i].right || boundary[i].left >= boundary[i-1].right) {
+                shadow.end = 2 * i;
+                break;
             }
         }
 
