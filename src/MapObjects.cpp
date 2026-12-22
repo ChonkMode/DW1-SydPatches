@@ -7,6 +7,7 @@
 #include "Math.hpp"
 #include "Model.hpp"
 #include "Script.hpp"
+#include "TerrainShadow.hpp"
 #include "extern/dw1.hpp"
 #include "extern/libgs.hpp"
 #include "extern/libgte.hpp"
@@ -98,7 +99,7 @@ namespace
 
         for (auto& chest : CHEST_ARRAY) {
             if (chest.item == ItemType::NONE) continue;
-            if (!isBoxOnScreen(&chest.location, 100, 100)) continue;
+            if (!TerrainShadow::prepareChest(chest.location, 100, 100)) continue;
 
             projectPosition(&CHEST_COORD1, &chest.location, &chest.rotation, &scale);
             drawObject(&CHEST_OBJECT1, GS_ORDERING_TABLE + ACTIVE_FRAMEBUFFER, 2);

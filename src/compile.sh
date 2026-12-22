@@ -41,6 +41,8 @@ FLAGS="-O3 -std=c++23 -T linker.ld -mabi=32 -march=r3000 -r -mel -nostdlib -mexp
 "$MIPS_CXX" TerrainLight.cpp -o ../compiled/TerrainLight.lib $FLAGS -Os
 "$MIPS_CXX" TerrainMaterial.cpp -o ../compiled/TerrainMaterial.lib $FLAGS -Os
 "$MIPS_CXX" TerrainFloor.cpp -o ../compiled/TerrainFloor.lib $FLAGS -Os
+"$MIPS_CXX" TerrainCrowd.cpp -o ../compiled/TerrainCrowd.lib $FLAGS -Os
+"$MIPS_CXX" TerrainChest.cpp -o ../compiled/TerrainChest.lib $FLAGS -Os
 "$MIPS_CXX" TerrainShadow.cpp -o ../compiled/TerrainShadow.lib $FLAGS -Os
 "$MIPS_CXX" IceSurface.cpp -o ../compiled/IceSurface.lib $FLAGS -Os
 "$MIPS_CXX" MapData.cpp -o ../compiled/MapData.lib $FLAGS

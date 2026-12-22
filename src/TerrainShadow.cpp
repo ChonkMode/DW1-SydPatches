@@ -31,6 +31,7 @@ namespace TerrainShadow
         if (instanceId < 0 || instanceId >= 10) return;
         owners[instanceId] = &entity;
         types[instanceId] = entity.type;
+        if (simple(entity.type)) return;
         int count = min(limit, getDigimonData(entity.type)->boneCount);
         for (int i = 0; i < count; ++i) {
             auto& center = SHADOW_PARTS[instanceId][i].center;
@@ -45,15 +46,14 @@ namespace TerrainShadow
     {
         if (GAME_STATE != 0 || (POLLED_INPUT & InputButtons::BUTTON_R2) || entity.flatSprite != 0xFF)
             return false;
-        int detail = &entity == ENTITY_TABLE.tamer ? 8 :
-                     &entity == ENTITY_TABLE.partner ? light.detail : light.npcDetail;
+        bool tamer = &entity == ENTITY_TABLE.tamer;
+        bool companion = &entity == ENTITY_TABLE.partner;
+        int detail = tamer ? (light.detail == 3 ? 7 : 8) : companion ? max(5, light.detail) : light.npcDetail;
         // The legacy blob ignores ledges. Suppress it when no projected
         // coverage is available on an outlined floor.
         auto material = IceSurface::interior();
         bool omitBlob = material == IceSurface::Material::Dry;
-        // Five actors can exceed one field frame through draw 56 on entry.
-        // Keep the reflection or blob until the three-second counter saturates.
-        if (!detail || light.age <= 2 || (light.visible >= 5 && light.age < 60)) return omitBlob;
+        if (!detail) return omitBlob;
         auto index = ENTITY_TABLE.getEntityIndex(&entity);
         if (!index.has_value() || owners[*index] != &entity || types[*index] != entity.type) return omitBlob;
         auto* base = static_cast<uint32_t*>(libgs_GsGetWorkBase());
@@ -65,18 +65,29 @@ namespace TerrainShadow
         const int floor = entity.posData->location.y;
         const auto& root = entity.posData->location;
         bool shore = material == IceSurface::Material::Water;
-        int strength = light.strength * detail / 8;
-        if (material == IceSurface::Material::Ice && IceSurface::reflective(footX, footY))
-            strength = (strength * 3) / 4;
-        auto& view = libgs_REFERENCE_MATRIX;
-        int pitch = max(abs(view.m10), abs(view.m12)) + (min(abs(view.m10), abs(view.m12)) >> 1);
-        bool split = light.visible < 4 && light.detail >= 5;
-        int minimum = light.visible >= 5 ? 35 : light.visible >= 4 ? 26 : 1;
+        int strength = (light.strength * detail) >> 3;
+        auto* bucket = ACTIVE_ORDERING_TABLE->origin + (mirror ? 127 : 4093);
+        bool ice = material == IceSurface::Material::Ice;
+        if (ice && IceSurface::reflective(footX, footY)) strength = (strength * 3) >> 2;
+        // Keep the full shoreline and surface-finish paths. On ordinary
+        // ground only the entry burst needs the lighter contact.
+        bool compact = light.detail < 3;
+        if (compact && (ice || (material == IceSurface::Material::Ordinary && light.age < 60)) &&
+            crowd(anchor, bucket, base, strength))
+            return true;
+        bool split = light.detail >= 5;
         Silhouette shadow;
-        int count = min(limit, getDigimonData(entity.type)->boneCount);
+        // Give both travelers a cast on entry and in crowds. Keep the
+        // player's pose until the fifth actor makes that too expensive.
+        bool contact = compact || (companion && !split) || simple(entity.type);
+        if (contact) shadow.contact(anchor, footX, strength);
+        int pitch = contact ? 0 : groundPitch();
+        int minimum = split ? 1 : 26;
+        auto* model = getDigimonData(entity.type);
+        int count = contact ? 0 : min(limit, model->boneCount);
         Joint joints[limit];
         bool player = split && entity.type == DigimonType::TAMER && count == 17;
-        bool partner = split && *index == 1;
+        bool partner = split && companion && !contact;
         bool posed = player || partner;
         for (int i = 0; i < count; ++i) {
             if (posed) joints[i].opacity = 0;
@@ -99,10 +110,7 @@ namespace TerrainShadow
             int weight = 256 - (max(0, height - 80) >> 1) - (max(0, reach - 100) >> 1);
             int opacity = (strength * weight) >> 8;
             if (opacity < 8) continue;
-            // Keep contact strength. Above the lower limbs or far from
-            // the root, attenuate the cast without deleting a joint.
-            if (partner && weight < 216)
-                opacity = max(8, (opacity * (weight + 40) + 128) >> 8);
+            if (partner) height = partnerHeight(height, reach, weight, opacity, model->radius);
             x += (height * light.x) >> 8;
             z += (height * light.z) >> 8;
             auto screen = getMapPosition(x, floor, z);
@@ -166,7 +174,6 @@ namespace TerrainShadow
 
         // Stay within the command FIFO even during heavy drawing. Each link
         // holds a soft edge, core and soft edge and restores the standard shadow page.
-        auto* bucket = ACTIVE_ORDERING_TABLE->origin + (mirror ? 127 : 4093);
         uint32_t* out = base;
         auto flush = [&]() {
             *out++ = 0xE10000DD;

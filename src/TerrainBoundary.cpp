@@ -23,13 +23,16 @@ namespace IceSurface
         return y == 128 * MAP_HEIGHT;
     }
 
-    static int endpoint(const uint8_t* p, int delta)
+    // Linear edges stay monotone after rounding. Pick the limiting row
+    // from the sign of the slope, reversing the choice for a right edge.
+    // An individual scanline uses the same row for both endpoints.
+    [[gnu::always_inline]] static inline int endpoint(const uint8_t* p, int first, int last)
     {
         uint32_t word;
         __builtin_memcpy(&word, __builtin_assume_aligned(p, 4), sizeof(word));
         int base = word >> 13;
         int slope = static_cast<int32_t>(word << 19) >> 19;
-        return (base + slope * delta) >> 8;
+        return (base + slope * (slope < 0 ? first : last)) >> 8;
     }
 
     Span drySpan(const uint8_t* run, int x, int y, int left, int right)
@@ -40,7 +43,7 @@ namespace IceSurface
         int distance = 2048;
         auto* end = run + 4 + run[3];
         for (auto* p = run + 4; p < end; p += 8) {
-            int l = endpoint(p, delta), r = endpoint(p+4, delta);
+            int l = endpoint(p, delta, delta), r = endpoint(p+4, delta, delta);
             if (l >= right) break;
             if (r <= left) continue;
             int d = x < l ? l - x : x >= r ? x - r + 1 : 0;
@@ -51,5 +54,32 @@ namespace IceSurface
             if (d == 0) break;
         }
         return result;
+    }
+
+    Span commonFloor(int x, int top, int bottom)
+    {
+        auto* run = FLOOR_ATLAS.data + FLOOR_ATLAS.index[top >> 2];
+        int left = 0, right = MAP_WIDTH * 128;
+        while (top < bottom) {
+            int y = run[0] + 256 * run[1];
+            int end = min(bottom, y + run[2]);
+            auto* p = run + 4;
+            run = p + run[3];
+            if (top >= end) continue;
+            int first = top - y, last = end - 1 - y;
+            for (; p < run; p += 8) {
+                int l = endpoint(p, first, last);
+                int r = endpoint(p+4, last, first);
+                if (x < l || x >= r) continue;
+                left = max(left, l);
+                right = min(right, r);
+                top = end;
+                break;
+            }
+            // A moving gap may change which interval owns the anchor.
+            // Leave that record to the caller's scanline fallback.
+            if (p == run) break;
+        }
+        return {left, right, top};
     }
 }

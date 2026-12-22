@@ -25,6 +25,7 @@
 .org 0x800b3d84
 .area 0x800c67b4-.
   .importobj "compiled/Cave2.lib"
+  .importobj "compiled/TerrainCrowd.lib"
 
   .notice "Cave2 Empty space left: " + (0x800c67b4-.) + " bytes"
   .fill 0x800c67b4-.
@@ -97,8 +98,9 @@ NAMING_DATA:
 
 ; override map data
 .org 0x801289f4
-.area 0x801292d4
+.area 0x801292d4-.
   .importobj "compiled/MapData.lib"
+  .importobj "compiled/TerrainShape.lib"
 
   .notice "Empty space left: " + (0x801292d4-.) + " bytes"
   .fill 0x801292d4-.
@@ -127,7 +129,6 @@ NAMING_DATA:
 .area 0x8012ffc4-.
   .importobj "compiled/MusicNameList.lib"
   .importobj "compiled/TerrainLight.lib"
-  .importobj "compiled/TerrainShape.lib"
 
   .notice "Empty space left: " + (0x8012ffc4-.) + " bytes"
   .fill 0x8012ffc4-.
@@ -136,6 +137,7 @@ NAMING_DATA:
 ; override some triangle menu data
 .org 0x801340e4
 .area 0x80134338-., 0
+  .importobj "compiled/TerrainChest.lib"
 
   .notice "Empty space left: " + (0x80134338-.) + " bytes"
 .endarea

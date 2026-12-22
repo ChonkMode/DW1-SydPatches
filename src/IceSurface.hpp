@@ -75,6 +75,7 @@ namespace IceSurface
     struct Span { int left, right, endY; };
     bool indexDry(const unsigned char* data, int length, unsigned short* index);
     Span drySpan(const unsigned char* run, int x, int y, int left, int right);
+    Span commonFloor(int x, int top, int bottom);
     Span span(int x, int y, int left, int right);
     // Input coordinates are relative to the center of the map background.
     bool reflective(int x, int y);

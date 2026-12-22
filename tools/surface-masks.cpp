@@ -3,6 +3,7 @@
 #include "../src/IceSurface.hpp"
 #include <algorithm>
 #include <cstdio>
+#include <functional>
 #include <fstream>
 #include <iterator>
 #include <vector>
@@ -311,6 +312,8 @@ static void finishMask(Bytes& result, int map, int w, int h)
     }
 }
 
+#include "manual-edges.inc"
+
 static bool stage(const char* path, const Bytes& bytes)
 {
     std::ofstream f(path,std::ios::binary|std::ios::app);
@@ -412,6 +415,10 @@ int main()
         // The reported radius and tolerance describe the initial fit. Only
         // refine coarse automatic runs. Authored gaps and carpet tails stay intact.
         if (!authored && error >= 4) FloorFit::refine(data,plane,centers,image,bg,w,h,error,id);
+        if (!ManualEdges::apply(id,data,centers,w,h,room)) {
+            std::fprintf(stderr,"Invalid edge trace for %s (%zu/%zu)\n",name,data.size(),room);
+            return 1;
+        }
         if (b>a) locations[id/8] |= 1 << (id%8);
         if (!stage(b>a ? tfs : path,data)) return 1;
         std::printf("%s %d %s floor %zu/%zu radius %d error %d\n",name,id,

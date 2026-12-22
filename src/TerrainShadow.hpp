@@ -29,6 +29,7 @@ namespace TerrainShadow
         int end = 0;
 
         void cover(int x, int y, int w, int h, int opacity);
+        void contact(const POLY_FT4& anchor, int x, int opacity);
         void sweep(const Joint& a, const Joint& b);
         void keepBody();
         void connectLimbs();
@@ -49,6 +50,21 @@ namespace TerrainShadow
         int x, z, strength, detail, npcDetail, visible, age;
     };
     extern Light light;
+    int partnerHeight(int height, int reach, int weight, int& opacity, int radius);
+    bool simple(DigimonType type);
+    struct Contact
+    {
+        int dx, dy, w, h;
+    };
+    Contact footprint(const POLY_FT4& anchor);
+    int groundPitch();
+    struct GroundBand
+    {
+        int x, y, offset, radius;
+        bool emit(void* bucket, uint32_t* base, int opacity) const;
+    };
+    bool crowd(const POLY_FT4& anchor, void* bucket, uint32_t* base, int opacity);
+    bool prepareChest(const Vector& location, int width, int height);
     void clipFloor(Floor* floor, int top, int anchor, const Silhouette& shadow);
     void beginFrame();
     // center.pad packs the unlinked radius in bits 0–8 and the reduction

@@ -28,7 +28,12 @@ static bool receivingFloor(int map, int x, int y)
                 {0,328},{271,237},{343,243},{428,234},{632,263},{586,302},{406,265},
                 {258,324},{242,347},{478,410},{316,578},{0,467},
             };
-            return inside(p0,x,y);
+            // Continue through the pipes onto the lower grated walkway.
+            static constexpr Vertex grate[] = {
+                {279,551},{421,454},{609,499},{590,540},{664,562},
+                {638,640},{480,640},{301,582},
+            };
+            return inside(p0,x,y) || inside(grate,x,y);
         }
         case 52: { // YAKA11A
             static constexpr Vertex p0[] = {
