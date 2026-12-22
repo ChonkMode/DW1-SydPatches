@@ -75,7 +75,10 @@ namespace TerrainShadow
         const auto& root = entity.posData->location;
         bool shore = material == IceSurface::Material::Water;
         int strength = (light.strength * detail) >> 3;
-        auto* bucket = ACTIVE_ORDERING_TABLE->origin + (mirror ? 127 : 4093);
+        // MAYO10's surf is resolved in 127. At 126 the cast follows
+        // those patches but still precedes the mask reset (LIFO).
+        int depth = mirror ? (CURRENT_SCREEN == 8 ? 126 : 127) : 4093;
+        auto* bucket = ACTIVE_ORDERING_TABLE->origin + depth;
         bool ice = material == IceSurface::Material::Ice;
         if (!traveler && ice && light.visible >= 5) return false;
         if (ice && IceSurface::reflective(footX, footY)) strength = (strength * 3) >> 2;
