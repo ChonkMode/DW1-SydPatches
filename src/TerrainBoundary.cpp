@@ -14,24 +14,6 @@ namespace IceSurface
         return y;
     }
 
-    // A dry record stores first Y, height, payload size and paired
-    // fixed-point left/right edges. Index every fourth row so the
-    // 256 slots cover up to 1024 pixel rows.
-    bool indexDry(const uint8_t* data, int length, uint16_t* index)
-    {
-        if (data[2] != 1 || data[3] || (length & 3)) return false;
-        int y = 0;
-        for (int p = 4; p < length; p += 4 + data[p+3]) {
-            int end = y + data[p+2];
-            if (firstRow(data + p) != y || end <= y || end > 1024 ||
-                (data[p+3] & 7) || p+4+data[p+3] > length)
-                return false;
-            for (int row = (y+3) >> 2; 4*row < end; ++row) index[row] = p;
-            y = end;
-        }
-        return y == 128 * MAP_HEIGHT;
-    }
-
     // Linear edges stay monotone after rounding. Pick the limiting row
     // from the sign of the slope, reversing the choice for a right edge.
     // An individual scanline uses the same row for both endpoints.

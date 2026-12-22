@@ -218,7 +218,7 @@ extern "C"
 
             removeObject(ObjectID::CAMERA_MOVEMENT, speed);
             if (CAMERA_UPDATE_TILES == 1) {
-                uploadMapTileImages(MAP_TILE_DATA.data(), MAP_TILE_X + MAP_TILE_Y * MAP_WIDTH);
+                refreshCameraTiles(MAP_TILE_DATA.data(), MAP_TILE_X + MAP_TILE_Y * MAP_WIDTH);
                 CAMERA_UPDATE_TILES = false;
             }
         }

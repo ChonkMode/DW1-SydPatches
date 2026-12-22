@@ -64,6 +64,15 @@ namespace TerrainShadow
         if (outdoors) skyCycle();
     }
 
+    // Convert a projected radius into the silhouette's vertical extent.
+    // Estimate foreshortening from the view's world X and Z components.
+    int groundPitch()
+    {
+        auto& view = libgs_REFERENCE_MATRIX;
+        int x = abs(view.m10), z = abs(view.m12);
+        return max(x, z) + (min(x, z) >> 1);
+    }
+
     void updateDetail()
     {
         int visible = 0;

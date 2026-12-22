@@ -48,6 +48,17 @@ namespace TerrainShadow
         cover(c.dx, half + c.dy, c.w, c.h, opacity);
     }
 
+    void measureModel(Part* parts, Entity& entity, bool partner, int count)
+    {
+        for (int i = 0; i < count; ++i) {
+            auto& center = parts[i].center;
+            center = {};
+            auto* mesh = entity.posData[i].obj.tmd;
+            if (!mesh || !mesh->n_vert) continue;
+            measurePart(*mesh, center, partner);
+        }
+    }
+
     bool clipFloor(Floor* floor, int top, int anchor, const Silhouette& shadow)
     {
         // Include every intervening row back to the feet, even when

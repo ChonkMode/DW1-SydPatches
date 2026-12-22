@@ -60,8 +60,7 @@ extern "C"
             if (obj.objectId != ObjectID::NONE && obj.tick) obj.tick(obj.instanceId);
 
         uint32_t diff1 = getTimestamp() - start;
-        // sync all draw operations to make sure they're finished before the game tries to render them
-        libgpu_DrawSync(0);
+        finishObjectTicks(0);
         uint32_t diff2 = getTimestamp() - start;
         // printf("Tick  : %dµs | %dµs\n", diff2, diff2 - diff1);
     }

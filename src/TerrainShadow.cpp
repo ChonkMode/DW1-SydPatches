@@ -6,15 +6,19 @@
 
 namespace
 {
-    // One proxy per animated mesh. The model loader refreshes the slot before
-    // rendering, so the table needs no disk storage or startup initializer.
-    struct alignas(4) Part
+    using namespace TerrainShadow;
+    // Share the previous ten model slots between both travelers and a
+    // tagged NPC page. Four or more visible actors use no NPC geometry.
+    struct Storage
     {
-        SVector center;
+        TerrainShadow::Pose poses[2];
+        int npc;
+        Part models[3][limit];
+        TerrainShadow::Joint keys[playerBones + limit];
+        TerrainShadow::Silhouette casts[2];
     };
-    constexpr int limit = 32;
-    extern "C" Part SHADOW_PARTS[10][limit];
-    static_assert(sizeof(SHADOW_PARTS) == 2560);
+    extern "C" Storage SHADOW_PARTS;
+    static_assert(sizeof(Storage) <= 2560);
     Entity* owners[10];
     DigimonType types[10];
 
@@ -31,14 +35,16 @@ namespace TerrainShadow
         if (instanceId < 0 || instanceId >= 10) return;
         owners[instanceId] = &entity;
         types[instanceId] = entity.type;
-        if (simple(entity.type)) return;
-        int count = min(limit, getDigimonData(entity.type)->boneCount);
-        for (int i = 0; i < count; ++i) {
-            auto& center = SHADOW_PARTS[instanceId][i].center;
-            center = {};
-            auto* mesh = entity.posData[i].obj.tmd;
-            if (!mesh || !mesh->n_vert) continue;
-            measurePart(*mesh, center, instanceId == 1);
+        if (instanceId >= 2) {
+            // Refresh a borrowed proxy on demand, even if this actor
+            // replaces another instance of the same species and address.
+            SHADOW_PARTS.npc = -1;
+            return;
+        }
+        SHADOW_PARTS.poses[instanceId] = {0, 0, 0, -1};
+        if (!simple(entity.type)) {
+            int count = min(limit, getDigimonData(entity.type)->boneCount);
+            measureModel(SHADOW_PARTS.models[instanceId], entity, instanceId == 1, count);
         }
     }
 
@@ -46,17 +52,15 @@ namespace TerrainShadow
     {
         if (GAME_STATE != 0 || (POLLED_INPUT & InputButtons::BUTTON_R2) || entity.flatSprite != 0xFF)
             return false;
-        bool tamer = &entity == ENTITY_TABLE.tamer;
-        bool companion = &entity == ENTITY_TABLE.partner;
-        bool traveler = tamer || companion;
-        int detail = traveler ? light.detail : light.npcDetail;
         // The legacy blob ignores ledges. Suppress it when no projected
         // coverage is available on an outlined floor.
         auto material = IceSurface::interior();
         bool omitBlob = material == IceSurface::Material::Dry;
-        if (!detail) return omitBlob;
         auto index = ENTITY_TABLE.getEntityIndex(&entity);
         if (!index.has_value() || owners[*index] != &entity || types[*index] != entity.type) return omitBlob;
+        bool traveler = *index < 2;
+        int detail = traveler ? light.detail : light.npcDetail;
+        if (!detail) return omitBlob;
         auto* base = static_cast<uint32_t*>(libgs_GsGetWorkBase());
         auto* end = GS_WORK_BASES[ACTIVE_FRAMEBUFFER] + sizeof(GS_WORK_BASES[0]);
         // Each row can submit two 12-word links. NPCs may sort ahead of
@@ -80,19 +84,26 @@ namespace TerrainShadow
         bool compact = !traveler && light.visible >= 4;
         if (compact && (ice || material == IceSurface::Material::Ordinary) &&
             crowd(anchor, bucket, base, strength)) return true;
-        Silhouette shadow;
+        Silhouette local;
         bool contact = compact || simple(entity.type);
-        if (contact) shadow.contact(anchor, strength);
+        if (contact) {
+            local.contact(anchor, strength);
+            if (traveler) ++SHADOW_PARTS.poses[*index].contacts;
+        }
         int pitch = contact ? 0 : groundPitch();
         auto* model = getDigimonData(entity.type);
         int count = contact ? 0 : min(limit, model->boneCount);
-        Joint joints[limit];
-        bool player = tamer && count == 17;
-        bool partner = companion && !contact;
+        int slot = min(2, *index);
+        if (slot == 2 && count && SHADOW_PARTS.npc != *index) {
+            measureModel(SHADOW_PARTS.models[slot], entity, false, count);
+            SHADOW_PARTS.npc = *index;
+        }
+        Joint joints[limit]{};
+        bool player = *index == 0 && count == playerBones;
+        bool partner = *index == 1 && !contact;
         bool posed = player || partner;
         for (int i = 0; i < count; ++i) {
-            if (posed) joints[i].opacity = 0;
-            auto& center = SHADOW_PARTS[*index][i].center;
+            auto& center = SHADOW_PARTS.models[slot][i].center;
             uint16_t shape = center.pad;
             int radius = shape & 511;
             // Meshless pivots carry the pose between branches, e.g. the
@@ -124,52 +135,51 @@ namespace TerrainShadow
             if (partner && w > 3) w = (3 * w + 2) >> 2;
             int h = max(1, (w * pitch + 2048) >> 12);
             int row = screen.screenY - footY + half;
-            if (!pivot) shadow.cover(projected, row, w, h, opacity);
+            if (!posed) {
+                local.cover(projected, row, w, h, opacity);
+                continue;
+            }
 
-            // Keep the existing fade on high or distant parts. Sweeping
-            // through those samples would turn wing tips into broad fans.
-            if (!posed || (partner && weight < 128)) continue;
+            // Keep distant caps but prevent their use as sweep endpoints.
+            int parent = DIGIMON_SKELETONS[static_cast<int>(entity.type)][i].parent;
+            if (player && parent == 10) parent = 2; // Tamer thighs join the torso.
+            int link = pivot ? Joint::pivot : 0;
+            if (partner && weight < 128) link |= Joint::isolated;
+            else if (parent >= 0 && parent < i && joints[parent].opacity &&
+                     !(joints[parent].link & Joint::isolated))
+                link |= parent + 1;
             auto& joint = joints[i];
             joint.x = projected;
             joint.y = row;
             joint.w = w;
             joint.h = h;
             joint.opacity = opacity;
-            joint.linked = false;
-            if (pivot) continue;
-
-            // Follow the actual skeleton only from a participating mesh.
-            // A chain of pivots never casts alone, and shared branches
-            // contribute at most one sweep per bone.
-            auto* skeleton = DIGIMON_SKELETONS[static_cast<int>(entity.type)];
-            int child = i;
-            while (!joints[child].linked) {
-                joints[child].linked = true;
-                int parent = skeleton[child].parent;
-                if (player && parent == 10) parent = 2; // Tamer thighs join the torso.
-                if (parent < 0 || parent >= child || !joints[parent].opacity) break;
-                shadow.sweep(joints[parent], joints[child]);
-                child = parent;
-            }
+            joint.link = link;
         }
 
-        if (posed) shadow.keepBody();
-        if (partner) shadow.connectLimbs();
-
+        auto& shadow = posed ? SHADOW_PARTS.casts[slot] : local;
+        if (posed) {
+            auto* saved = SHADOW_PARTS.keys + slot * playerBones;
+            if (SHADOW_PARTS.poses[slot].changed(saved, joints, count))
+                shadow.rasterize(joints, count, partner);
+        }
+        // Never cache the receiver, clipped range or emitted commands.
+        int first = shadow.begin;
+        int last = shadow.end;
         Floor boundary[half * 2];
         bool clipped = clipFloor(boundary, footY - half, footX, shadow);
 
         // Rows of a separate platform can be closest to the same X but
         // disconnected from the feet. Stop at the first break on each side.
-        for (int i = half; clipped && 2 * i > shadow.begin; --i) {
+        for (int i = half; clipped && 2 * i > first; --i) {
             if (boundary[i-1].left >= boundary[i].right || boundary[i].left >= boundary[i-1].right) {
-                shadow.begin = 2 * i;
+                first = 2 * i;
                 break;
             }
         }
-        for (int i = half + 1; clipped && 2 * i < shadow.end; ++i) {
+        for (int i = half + 1; clipped && 2 * i < last; ++i) {
             if (boundary[i-1].left >= boundary[i].right || boundary[i].left >= boundary[i-1].right) {
-                shadow.end = 2 * i;
+                last = 2 * i;
                 break;
             }
         }
@@ -183,7 +193,7 @@ namespace TerrainShadow
             libgpu_AddPrim(bucket, base);
             base = out;
         };
-        for (int i = shadow.begin; i < shadow.end; ++i) {
+        for (int i = first; i < last; ++i) {
             auto& span = shadow.spans[i];
             if (!span.opacity) continue;
             int l = footX + span.left, r = footX + span.right;

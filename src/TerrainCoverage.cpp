@@ -95,12 +95,46 @@ namespace TerrainShadow
         }
     }
 
-    // Convert a projected radius into the silhouette's vertical extent.
-    // Estimate foreshortening from the view's world X and Z components.
-    int groundPitch()
+    // Rebuild in mesh order. A chain of pivot joints cannot cast on its
+    // own, and shared branches contribute at most one sweep per bone.
+    void Silhouette::rasterize(const Joint* joints, int count, bool partner)
     {
-        auto& view = libgs_REFERENCE_MATRIX;
-        int x = abs(view.m10), z = abs(view.m12);
-        return max(x, z) + (min(x, z) >> 1);
+        begin = 4 * half;
+        end = 0;
+        for (auto& span : spans) span = {};
+        unsigned linked = 0;
+        for (int i = 0; i < count; ++i) {
+            auto& joint = joints[i];
+            if (!joint.opacity || (joint.link & Joint::pivot)) continue;
+            cover(joint.x, joint.y, joint.w, joint.h, joint.opacity);
+            int child = i;
+            while (!(linked & (1u << child))) {
+                linked |= 1u << child;
+                int parent = (joints[child].link & 31) - 1;
+                if (parent < 0) break;
+                sweep(joints[parent], joints[child]);
+                child = parent;
+            }
+        }
+        keepBody();
+        if (partner) connectLimbs();
+    }
+
+    // Only a complete equal key can bypass rasterization. Every byte of
+    // the two aligned words participates, including the parent and fade.
+    bool Pose::changed(Joint* saved, const Joint* next, int size)
+    {
+        bool dirty = count != size;
+        for (int i = 0; i < size; ++i) {
+            if (!dirty) {
+                if (__builtin_bit_cast(uint64_t, saved[i]) == __builtin_bit_cast(uint64_t, next[i])) continue;
+                dirty = true;
+            }
+            saved[i] = next[i];
+        }
+        count = size;
+        if (dirty) ++misses;
+        else ++hits;
+        return dirty;
     }
 }

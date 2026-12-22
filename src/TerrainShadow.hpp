@@ -33,11 +33,21 @@ namespace TerrainShadow
         int score() const { return (right - left) * opacity; }
     };
     static_assert(sizeof(Span) == 4);
-    struct Joint
+    struct alignas(4) Joint
     {
         int16_t x, y;
         uint8_t w, h, opacity;
-        bool linked;
+        // First five bits name a preceding parent, plus one. Retain
+        // mesh presence and sweep eligibility in the exact pose key.
+        uint8_t link;
+        static constexpr int pivot = 64, isolated = 128;
+    };
+    static_assert(sizeof(Joint) == 8);
+    struct Pose
+    {
+        unsigned hits, misses, contacts;
+        int count;
+        bool changed(Joint* saved, const Joint* next, int size);
     };
     struct Silhouette
     {
@@ -49,6 +59,7 @@ namespace TerrainShadow
         void cover(int x, int y, int w, int h, int opacity);
         void contact(const POLY_FT4& anchor, int opacity);
         void sweep(const Joint& a, const Joint& b);
+        void rasterize(const Joint* joints, int count, bool partner);
         void keepBody();
         void connectLimbs();
     };
@@ -90,6 +101,13 @@ namespace TerrainShadow
     void beginFrame();
     // center.pad packs the unlinked radius in bits 0–8 and the reduction
     // for a swept partner part in bits 9–15.
+    struct alignas(4) Part
+    {
+        SVector center;
+    };
+    constexpr int limit = 32;
+    constexpr int playerBones = 17;
+    void measureModel(Part* parts, Entity& entity, bool partner, int count);
     void measurePart(const TMD_STRUCT& mesh, SVector& center, bool partner);
     void measure(int instanceId, Entity& entity);
     bool draw(Entity& entity, const POLY_FT4& anchor, bool mirror);

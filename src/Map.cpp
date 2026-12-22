@@ -1292,7 +1292,7 @@ extern "C"
                     libgpu_ClearImage(&rect, 0, 0, 0);
                 else
                     libgpu_LoadImage(&rect, reinterpret_cast<uint32_t*>(tile.imagePtr));
-                libgpu_DrawSync(0);
+                waitMapTile(0);
             }
         }
     }

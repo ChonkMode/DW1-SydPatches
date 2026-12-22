@@ -478,7 +478,7 @@ namespace
         VIEWPORT_DISTANCE_COPY = VIEWPORT_DISTANCE;
         DRAWING_OFFSET_X_COPY  = DRAWING_OFFSET_X;
         DRAWING_OFFSET_Y_COPY  = DRAWING_OFFSET_Y;
-        tickObjects();
+        tickFieldObjects();
         renderObjects();
         libgpu_AddPrim(ACTIVE_ORDERING_TABLE->origin + 0x20, &DR_OFFSETS[ACTIVE_FRAMEBUFFER]);
         libgpu_DrawSync(0);

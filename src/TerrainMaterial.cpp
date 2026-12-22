@@ -3,6 +3,29 @@
 #include "IceSurface.hpp"
 #include "Math.hpp"
 
+namespace IceSurface
+{
+    // A dry record stores first Y, height, payload size and paired
+    // fixed-point left/right edges. Index every fourth row so the
+    // 256 slots cover up to 1024 pixel rows.
+    bool indexDry(const uint8_t* data, int length, uint16_t* index)
+    {
+        if (data[2] != 1 || data[3] || (length & 3)) return false;
+        int y = 0;
+        for (int p = 4; p < length; p += 4 + data[p+3]) {
+            int end = y + data[p+2];
+            uint16_t start;
+            __builtin_memcpy(&start, __builtin_assume_aligned(data + p, 4), sizeof(start));
+            if (start != y || end <= y || end > 1024 ||
+                (data[p+3] & 7) || p+4+data[p+3] > length)
+                return false;
+            for (int row = (y+3) >> 2; 4*row < end; ++row) index[row] = p;
+            y = end;
+        }
+        return y == 128 * MAP_HEIGHT;
+    }
+}
+
 namespace TerrainShadow
 {
     void shadeFloor(Strip& strip, int l, int r, int y)

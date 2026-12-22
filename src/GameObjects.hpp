@@ -116,6 +116,8 @@ extern "C"
     void initializeWorldObjects();
     bool addObject(ObjectID id, uint16_t instanceId, TickFunction tickFunc, RenderFunction renderFunc);
     bool removeObject(ObjectID id, uint16_t instance);
+    void finishObjectTicks(int mode);
+    void tickFieldObjects();
     void tickObjects();
     void renderObjects();
 

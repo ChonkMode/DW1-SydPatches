@@ -26,6 +26,8 @@ extern "C"
     void updateTimeOfDay();
     bool isInDaytimeTransition();
     void initializeDaytimeTransition(int32_t mode);
+    void refreshCameraTiles(MapTileData* tileData, int32_t tileOffset);
+    void waitMapTile(int mode);
     void uploadMapTileImages(MapTileData* tileData, int32_t tileOffset);
     void handleTileUpdate(uint32_t input, bool updateAll);
     void changeMap(uint32_t map, uint32_t exit);
