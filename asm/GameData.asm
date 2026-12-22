@@ -8,6 +8,7 @@
 .org 0x800957c0
 .area 0x80096bcc-.
   .importobj "compiled/Cave6.lib"
+  .importobj "compiled/IcePackets.lib"
 
   .notice "Cave6 Empty space left: " + (0x80096bcc-.) + " bytes"
   .fill 0x80096bcc-.
@@ -52,6 +53,7 @@
 .area 0x80109dac-.
   .importobj "compiled/CustomUI.lib"
   .importobj "compiled/Cave5.lib"
+  .importobj "compiled/TerrainSteps.lib"
 
   .notice "Cave5 Empty space left: " + (0x80109dac-.) + " bytes"
   .fill 0x80109dac-.
@@ -81,6 +83,7 @@ NAMING_DATA:
 .align 4
   .importobj "compiled/utils.lib"
   .importobj "compiled/font.lib"
+  .importobj "compiled/TerrainStrip.lib"
   
   .notice "Empty space left: " + (0x8012344c-.) + " bytes"
   .fill 0x8012344c-.

@@ -109,10 +109,9 @@ namespace TerrainShadow
             if (actor->isOnMap == 2 || (actor->isOnMap && actor->isOnScreen)) ++visible;
         }
         light.visible = visible;
-        // At five actors, hold both contacts until the third quieter draw.
-        // At four, keep the partner contact and the reduced tamer pose.
-        // Restore full poses and start fading in NPCs after two draws below
-        // four actors. A new rise in pressure restarts the delay.
+        // At four or more actors keep both contacts stable. Detail four
+        // restores the tamer's reduced pose before the full skeletons and
+        // NPCs. A new rise in pressure restarts the delay.
         int target = visible >= 5 ? 0 : visible == 4 ? 3 : visible == 3 ? 6 : 8;
         light.detail = min(target, light.detail + 1);
         light.npcDetail = light.detail < 5 ? 0 : min(visible == 3 ? 5 : 8, light.npcDetail + 1);

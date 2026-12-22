@@ -37,7 +37,7 @@ namespace TerrainShadow
         int w = max(5, min(18, extent(xx, xz)));
         // Spread compact contacts laterally to approximate the lost limbs.
         // Keep the intermediate pose's footprint close to that size.
-        bool compact = light.detail < 3;
+        bool compact = light.detail <= 3;
         if (compact) w += 3;
         int cap = compact ? 4 : light.detail < 5 ? 6 : 10;
         int h = max(3, min(cap, extent(yx, yz)));
@@ -51,15 +51,6 @@ namespace TerrainShadow
     {
         auto c = footprint(anchor);
         cover(x + c.dx, half + c.dy, c.w, c.h, opacity);
-    }
-
-    bool crowd(const POLY_FT4& anchor, void* bucket, uint32_t* base, int opacity)
-    {
-        auto c = footprint(anchor);
-        int x = (anchor.x0 + anchor.x3) >> 1;
-        // Keep the widest band across the foot row.
-        int y = ((anchor.y0 + anchor.y3) >> 1) + (c.dy >> 1);
-        return GroundBand{x, y, c.dx, c.w}.emit(bucket, base, opacity);
     }
 
     void clipFloor(Floor* floor, int top, int anchor, const Silhouette& shadow)

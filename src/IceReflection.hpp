@@ -21,6 +21,8 @@ namespace IceReflection
     extern bool collecting;
     extern Stats stats;
     extern bool reflected;
+    uint32_t* packet(int depth, int words);
+    void mask(int depth, int mode);
     bool prepareBattle(GsOT_TAG* ot, bool glow);
     bool trackGlow(bool active, DigimonType type, int x, int y);
     void lightBackdrop(GsOT_TAG* ot, POLY_FT4** tiles, int count);

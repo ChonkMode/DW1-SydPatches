@@ -48,7 +48,7 @@ namespace TerrainShadow
             return false;
         bool tamer = &entity == ENTITY_TABLE.tamer;
         bool companion = &entity == ENTITY_TABLE.partner;
-        int detail = tamer ? (light.detail == 3 ? 7 : 8) : companion ? max(5, light.detail) : light.npcDetail;
+        int detail = tamer ? 8 : companion ? max(5, light.detail) : light.npcDetail;
         // The legacy blob ignores ledges. Suppress it when no projected
         // coverage is available on an outlined floor.
         auto material = IceSurface::interior();
@@ -70,15 +70,15 @@ namespace TerrainShadow
         bool ice = material == IceSurface::Material::Ice;
         if (ice && IceSurface::reflective(footX, footY)) strength = (strength * 3) >> 2;
         // Keep the full shoreline and surface-finish paths. On ordinary
-        // ground only the entry burst needs the lighter contact.
-        bool compact = light.detail < 3;
-        if (compact && (ice || (material == IceSurface::Material::Ordinary && light.age < 60)) &&
-            crowd(anchor, bucket, base, strength))
+        // ground and ice, hold the same cast at four and five travelers.
+        bool compact = light.detail <= 3;
+        if (compact && (ice || material == IceSurface::Material::Ordinary) &&
+            crowd(anchor, bucket, base, strength, tamer))
             return true;
         bool split = light.detail >= 5;
         Silhouette shadow;
-        // Give both travelers a cast on entry and in crowds. Keep the
-        // player's pose until the fifth actor makes that too expensive.
+        // Tight edges, shorelines and finished floors need per-row clipping.
+        // Restore the player's pose one draw before the partner's.
         bool contact = compact || (companion && !split) || simple(entity.type);
         if (contact) shadow.contact(anchor, footX, strength);
         int pitch = contact ? 0 : groundPitch();

@@ -48,11 +48,11 @@ namespace
 
     struct Mirror
     {
+        static constexpr int strength = 64;
         Region bounds;
         int fade;
         int weight(int x, int y) const
         {
-            constexpr int strength = 64;
             auto& b = bounds;
             if (!fade) return (strength * (b.bottom - y)) / (b.bottom - b.top);
             int edge = min(min(x - b.left, b.right - x), fade);
@@ -89,21 +89,8 @@ namespace
         return static_cast<uint16_t>(x) | (static_cast<uint32_t>(y) << 16);
     }
 
-    // Allocate ordinary linked packets from this frame's work base. Insertion
-    // is LIFO within a depth, so build each stage in reverse GPU execution order.
-    uint32_t* packet(int depth, int words)
-    {
-        auto* p = static_cast<uint32_t*>(libgs_GsGetWorkBase());
-        *p      = words << 24;
-        libgpu_AddPrim(ACTIVE_ORDERING_TABLE->origin + depth, p);
-        libgs_GsSetWorkBase(p + words + 1);
-        return p + 1;
-    }
-
-    void mask(int depth, int mode)
-    {
-        *packet(depth, 1) = 0xE6000000u | mode;
-    }
+    using IceReflection::packet;
+    using IceReflection::mask;
 
     void copy(const Region& s)
     {
@@ -123,7 +110,7 @@ namespace
         int u = (scratchX & 63) + l - mirror.bounds.left;
         int v = scratchY + mirror.bounds.bottom - t - 1;
         int lastV = scratchY + mirror.bounds.bottom - b - 1;
-        int clut = 0, page = 0x120 | (scratchX / 64);
+        int clut = 0, page = 0x120 | (scratchX >> 6);
         if (tile) {
             l = max(l, tile->x0);
             r = min(r, tile->x3);
@@ -142,16 +129,26 @@ namespace
             return (tile ? 128 - a : a) * 0x010101;
         };
         auto* p = packet(capture, 12);
-        p[0]    = (tile ? 0x3C000000 : 0x3E000000) | tint(l, t);
+        // A single column has no horizontal falloff. Its full-height ends
+        // have known weights (64 at the foot, 0 at the tip).
+        if (!mirror.fade) {
+            static_assert(Mirror::strength == 128 - Mirror::strength);
+            p[3] = t == mirror.bounds.top ? Mirror::strength * 0x010101 : tint(l, t);
+            p[6] = p[9] = b == mirror.bounds.bottom ? (tile ? 0x808080 : 0) : tint(l, b);
+            p[0] = (tile ? 0x3C000000 : 0x3E000000) | p[3];
+        }
+        else {
+            p[0] = (tile ? 0x3C000000 : 0x3E000000) | tint(l, t);
+            p[3] = tint(r, t);
+            p[6] = tint(l, b);
+            p[9] = tint(r, b);
+        }
         p[1]    = pair(l, t);
         p[2]    = pair(u | (v << 8), clut);
-        p[3]    = tint(r, t);
         p[4]    = pair(r, t);
         p[5]    = pair((u + r - l) | (v << 8), page);
-        p[6]    = tint(l, b);
         p[7]    = pair(l, b);
         p[8]    = u | (lastV << 8);
-        p[9]    = tint(r, b);
         p[10]   = pair(r, b);
         p[11]   = (u + r - l) | (lastV << 8);
     }
@@ -165,7 +162,7 @@ namespace
         Region rows[14];
         auto n = bands(box, rows);
         if (!n) return false;
-        int fade = min(f.radius >= 28 ? 10 : 4, (box.right - box.left) / 2);
+        int fade = min(f.radius >= 28 ? 10 : 4, (box.right - box.left) >> 1);
         // Crowded Sanctuary scenes can exhaust the three-refresh budget.
         // Small silhouettes still get the vertical fade in a single column.
         // Adjacent strips of the lake share one continuous vertical fade.
@@ -181,15 +178,17 @@ namespace
         // ground writes. Both passes use identical clipped geometry.
         for (int pass = 0; pass < 2; ++pass) {
             for (int i = 0; i < n; ++i) {
-                for (int j = 0; j < 3; ++j) {
+                for (int j = 0; j < (fade ? 3 : 1); ++j) {
                     Region q = rows[i];
-                    q.left = max(q.left, edges[j]);
-                    q.right = min(q.right, edges[j+1]);
-                    if (q.left >= q.right) continue;
+                    if (fade) {
+                        q.left = max(q.left, edges[j]);
+                        q.right = min(q.right, edges[j+1]);
+                        if (q.left >= q.right) continue;
+                    }
                     if (!pass) draw(m, q, nullptr);
                     else {
-                        for (int k = 0; k < count; ++k) {
-                            const auto* tile = tiles[k];
+                        for (auto** it = tiles; it != tiles + count; ++it) {
+                            const auto* tile = *it;
                             if (q.left < tile->x3 && q.right > tile->x0 &&
                                 q.top < tile->y3 && q.bottom > tile->y0)
                                 draw(m, q, tile);

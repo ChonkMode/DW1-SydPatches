@@ -10,6 +10,12 @@ namespace IceSurface
     int floorLoaded = -1;
     alignas(4) static uint8_t data[capacity];
     static uint16_t index[224];
+    // The existing index has eleven bits for a byte offset. Record a
+    // bounded lookahead in the high five so a reflection need only clip
+    // once against a long run of identical wet bands.
+    constexpr int offsetBits = 11;
+    constexpr int offsetMask = (1 << offsetBits) - 1;
+    static_assert(capacity <= offsetMask + 1);
     static int loaded = -1;
     const unsigned char* carpetRows;
     // Two bits per map. Compile the same material rules as the mask builder
@@ -58,7 +64,7 @@ namespace IceSurface
                 if (p + 2 > length || p + 2 + data[p + 1] > length || (data[p + 1] & 1)) return;
                 for (int i = 0; i < data[p]; ++i) {
                     if (y >= 224) return;
-                    index[y++] = p;
+                    index[y++] = p | (min(31, data[p] - i) << offsetBits);
                 }
             }
             if (y != (128 * MAP_HEIGHT + data[2] - 1) / data[2]) return;
@@ -79,11 +85,13 @@ namespace IceSurface
     // Choose the interval nearest the anchor, never bridge a gap.
     Span span(int x, int y, int left, int right)
     {
-        Span result{0, 0, y + 4};
-        if (loaded != CURRENT_SCREEN || y < 0 || y >= MAP_HEIGHT * 128) return result;
+        if (loaded != CURRENT_SCREEN || static_cast<unsigned>(y) >= MAP_HEIGHT * 128u)
+            return {0, 0, y + 4};
+        Span result{};
         int row = y / data[2];
-        result.endY = (row + 1) * data[2];
-        auto* p = data + index[row];
+        int entry = index[row];
+        result.endY = (row + (entry >> offsetBits)) * data[2];
+        auto* p = data + (entry & offsetMask);
         int distance = 2048;
         for (int j = 2; j < 2 + p[1]; j += 2) {
             int l = p[j] * data[3], r = p[j + 1] * data[3];

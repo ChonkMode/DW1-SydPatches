@@ -63,7 +63,13 @@ namespace TerrainShadow
         int x, y, offset, radius;
         bool emit(void* bucket, uint32_t* base, int opacity) const;
     };
-    bool crowd(const POLY_FT4& anchor, void* bucket, uint32_t* base, int opacity);
+    struct Steps
+    {
+        int midX, center, dx, dy, radius, l, r;
+        bool tamer;
+        void emit(void* bucket, uint32_t* base, int opacity) const;
+    };
+    bool crowd(const POLY_FT4& anchor, void* bucket, uint32_t* base, int opacity, bool tamer);
     bool prepareChest(const Vector& location, int width, int height);
     void clipFloor(Floor* floor, int top, int anchor, const Silhouette& shadow);
     void beginFrame();
