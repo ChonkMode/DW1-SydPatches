@@ -125,6 +125,9 @@ namespace TerrainShadow
             int weight = 256 - (max(0, height - 80) >> 1) - (max(0, reach - 100) >> 1);
             int opacity = (strength * weight) >> 8;
             if (opacity < 8) continue;
+            // Keep contacts grounded. Dim the cast after choosing joints
+            // so that twilight cannot disconnect a limb at the cutoff.
+            opacity -= (opacity * min(height, light.moon)) >> 8;
             if (partner) height = partnerHeight(height, reach, weight, opacity, model->radius);
             x += (height * light.x) >> 8;
             z += (height * light.z) >> 8;

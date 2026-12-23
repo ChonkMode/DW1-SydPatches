@@ -1,27 +1,27 @@
 #include "TerrainShadow.hpp"
 
 #include "Math.hpp"
+#include "extern/libgte.hpp"
 
 namespace TerrainShadow
 {
-    // Crossfade the light vector, never the rendered shadows. The moon
-    // moves back across world X as the sun sets. Signed minutes from
-    // midnight are continuous across the clock reset.
+    // One turn per day from midnight. At both horizons the drift is at
+    // an extremum and the squared elevation is zero. The two arcs share
+    // the same position and zero velocity there, even at different depths.
     void skyCycle()
     {
-        int noon = HOUR * 60 + MINUTE - 720;
-        int midnight = noon < 0 ? noon + 720 : noon - 720;
-        int distance = abs(noon);
-        int moon = min(128, max(0, distance - 300));
-        int sun = 128 - moon;
-        int shorten = max(0, 360 - distance) >> 2;
-        int length = ((256 - shorten) * sun - 128 * moon) >> 7;
-        int dayDrift = max(-300, min(300, noon)) / 4;
-        int drift = (dayDrift * sun - (midnight / 3) * moon) >> 7;
-        light.x = max(-288, min(288, ((light.x * length + 255) >> 8) + drift));
-        light.z = (light.z * length + 255) >> 8;
-        light.strength -= (light.strength * moon) >> 8;
-        light.moon = moon;
+        int phase = ((HOUR * 60 + MINUTE) * 128 + 22) / 45;
+        int drift = (libgte_rsin(phase) * 76 + 2048) >> 12;
+        int elevation = libgte_rcos(phase);
+        bool night = elevation > 0;
+        int arc = elevation * elevation;
+        int length = 256 - ((arc >> 12) * (night ? 128 : 90) >> 12);
+        light.x = max(-288, min(288, ((light.x * length + 128) >> 8) - drift));
+        light.z = (light.z * length + 128) >> 8;
+
+        // Fade high parts most at twilight. Sunlight reaches full strength
+        // before noon, while even high moonlight retains half the softness.
+        light.moon = max(0, 176 - ((arc >> 12) * (night ? 48 : 512) >> 12));
     }
 
     void moonEdge(Strip& strip, int width)
