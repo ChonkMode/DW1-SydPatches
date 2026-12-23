@@ -7,20 +7,22 @@ namespace TerrainShadow
 {
     Light light;
 
-    int partnerHeight(int height, int reach, int weight, int& opacity, int radius)
+    int projectionWeight(int& height, int reach, int radius, int& shade)
     {
-        // Long diagonal projections can push high parts past the silhouette
-        // window. Keep the lower 112 units, halve each additional rise and
-        // halve it again above 304. Ground contacts stay exactly in place.
+        // Compress before testing opacity and linking joints. A hovering
+        // shoulder must stay attached even when the wings rise above it.
+        // Keep the first 112 units, then halve the slope at 112 and 304.
+        int tip = 0;
         if (radius >= 180) {
-            // Feather extended parts away from the trunk, but leave a
-            // trailing foot or tail at ground level at its original tone.
-            weight -= max(0, min(height - 64, reach - 128)) >> 1;
+            tip = max(0, min(height - 112, reach - 160)) >> 1;
+            reach -= tip;
             height -= max(0, height - 112) >> 1;
             height -= max(0, height - 208) >> 1;
         }
-        if (weight < 216) opacity = max(8, (opacity * (weight + 40) + 128) >> 8);
-        return height;
+        int weight = 256 - (max(0, height - 80) >> 1) - (max(0, reach - 100) >> 1);
+        // Let raised, extended tips stay linked but fade them independently.
+        shade = weight - tip;
+        return weight;
     }
 
     // Restrict the clock to exposed paths and plazas. Several caves and

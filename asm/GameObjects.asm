@@ -517,10 +517,10 @@
 .psx
 
 .org 0x8006507c
-  jal tickObjects
+  jal STD_tickArenaObjects
 
 .org 0x80065084
-  jal renderObjects
+  jal STD_renderArenaObjects
 
 .org 0x80057ff8
   jal addObject

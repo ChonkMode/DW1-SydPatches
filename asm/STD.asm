@@ -75,7 +75,8 @@
   .importobj "compiled/STDEFERandom.lib"
   .importobj "compiled/STDEFEDebug.lib"
   .importobj "compiled/STDEFERun.lib"
-  .notice "STD EFE commands, rendering and interpreter space left: " + (0x800772c4-.) + " bytes"
+  .importobj "compiled/STDArenaFrame.lib"
+  .notice "STD EFE commands, rendering, interpreter and arena frame space left: " + (0x800772c4-.) + " bytes"
 .endarea
 
 .org 0x80078554

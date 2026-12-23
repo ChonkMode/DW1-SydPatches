@@ -101,7 +101,7 @@ namespace TerrainShadow
     void updateDetail();
     void skyCycle();
     void moonEdge(Strip& strip, int width);
-    int partnerHeight(int height, int reach, int weight, int& opacity, int radius);
+    int projectionWeight(int& height, int reach, int radius, int& shade);
     bool simple(DigimonType type);
     struct Contact
     {

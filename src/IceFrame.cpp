@@ -45,28 +45,31 @@ namespace IceReflection
     bool prepareBattle(GsOT_TAG* ot, bool glow)
     {
         auto address = [](GsOT_TAG* tag) { return reinterpret_cast<uint32_t>(tag) & 0xFFFFFF; };
+        auto linked = [](const GsOT_TAG* tag) { return reinterpret_cast<GsOT_TAG*>(0x80000000u | tag->p); };
         // The lake can submit over fifty animated water patches in bucket
         // 4094. Keep their existing order ahead of the fish and ripples.
         bool lake = IceSurface::fishing(CURRENT_SCREEN);
         if (!lake && ot[4094].p != address(ot + 4093)) return false;
 
         auto* tail = ot + 127;
-        for (auto* bucket = ot + (lake ? 4094 : 4093); bucket > ot + 128; --bucket) {
-            // Draw the background waves with mask testing still active.
-            // Fish and ripple sprites follow the normal mask reset.
-            if (bucket == ot + 4093) tail = ot + 124;
+        auto* bucket = ot + 4094;
+        do {
             auto* prev = bucket;
             while (prev->p != address(bucket - 1)) {
-                auto* next = reinterpret_cast<GsOT_TAG*>(0x80000000u | prev->p);
+                auto* next = linked(prev);
                 auto op = reinterpret_cast<uint8_t*>(next)[7];
-                // Keep translucent GT3/GT4 model faces in the capture. The
-                // localized backdrop lights those faces in their original order.
-                bool litModel = glow && (op == 0x36 || op == 0x3E);
-                // Once cast, move the original line and float WITH the foreground
-                // sprites. Moving only the scenery puts distant pipes over the line.
-                bool gear = lineCast &&
-                            (op == 0x40 || (op == 0x2C && reinterpret_cast<POLY_FT4*>(next)->clut == 0x609C));
-                if (next->num && (gear || (!litModel && op >= 0x20 && op < 0x40 && (op & 2)))) {
+                // Bits 7:5 identify polygons. Bit 1 requests blending.
+                // Keep lit GT3/GT4 faces in the capture for the glow pass.
+                bool move = (op & 0xE2) == 0x22;
+                if (move) {
+                    if ((op == 0x36 || op == 0x3E) && glow) move = false;
+                }
+                // Move the line and float with the foreground or distant
+                // scenery may cover them after the capture.
+                else if (lineCast) {
+                    move = op == 0x40 || (op == 0x2C && reinterpret_cast<POLY_FT4*>(next)->clut == 0x609C);
+                }
+                if (move && next->num) {
                     prev->p = next->p;
                     next->p = tail->p;
                     tail->p = address(next);
@@ -74,8 +77,18 @@ namespace IceReflection
                 }
                 else prev = next;
             }
-        }
-        return true;
+            // Lake waves stay at 127 under the mask. Everything after
+            // bucket 4094 follows the reset, even if 4093 is empty.
+            if (bucket >= ot + 4094) tail = ot + 124;
+            // Most buckets are empty. Skip only a direct link to the
+            // preceding bucket, never the chain of an occupied one.
+            // An empty tag is exactly that physical address (zero words).
+            // Compare the full word rather than unpacking its two fields.
+            do {
+                --bucket;
+                if (bucket == ot + 128) return true;
+            } while (reinterpret_cast<GsOT_TAG*>(__builtin_bit_cast(uint32_t, *bucket) ^ 0x80000000u) == bucket - 1);
+        } while (true);
     }
 
     static int left, top, right, bottom;

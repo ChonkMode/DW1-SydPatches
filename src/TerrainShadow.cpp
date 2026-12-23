@@ -19,8 +19,13 @@ namespace
     };
     extern "C" Storage SHADOW_PARTS;
     static_assert(sizeof(Storage) <= 2560);
-    Entity* owners[10];
-    DigimonType types[10];
+
+    struct Owner
+    {
+        Entity* entity;
+        DigimonType type;
+    };
+    Owner owners[10];
 
     uint32_t pair(int x, int y)
     {
@@ -33,8 +38,7 @@ namespace TerrainShadow
     void measure(int instanceId, Entity& entity)
     {
         if (instanceId < 0 || instanceId >= 10) return;
-        owners[instanceId] = &entity;
-        types[instanceId] = entity.type;
+        owners[instanceId] = {&entity, entity.type};
         if (instanceId >= 2) {
             // Refresh a borrowed proxy on demand, even if this actor
             // replaces another instance of the same species and address.
@@ -50,37 +54,38 @@ namespace TerrainShadow
 
     bool draw(Entity& entity, const POLY_FT4& anchor, bool mirror)
     {
-        if (!usesMapLighting() || (POLLED_INPUT & InputButtons::BUTTON_R2) || entity.flatSprite != 0xFF)
+        if ((POLLED_INPUT & InputButtons::BUTTON_R2) || entity.flatSprite != 0xFF || !light.detail)
             return false;
         // The legacy blob ignores ledges. Suppress it when no projected
         // coverage is available on an outlined floor.
-        auto material = IceSurface::interior();
+        // STD renders its arena in 3D while CURRENT_SCREEN still names the lobby.
+        bool map = usesMapLighting();
+        auto material = map ? IceSurface::interior() : IceSurface::Material::Ordinary;
         bool omitBlob = material == IceSurface::Material::Dry;
         auto index = ENTITY_TABLE.getEntityIndex(&entity);
-        if (!index.has_value() || owners[*index] != &entity || types[*index] != entity.type) return omitBlob;
+        if (!index.has_value() || owners[*index].entity != &entity || owners[*index].type != entity.type) return omitBlob;
         bool traveler = *index < 2;
-        int detail = traveler ? light.detail : light.npcDetail;
-        if (!detail) return omitBlob;
-        auto* base = static_cast<uint32_t*>(libgs_GsGetWorkBase());
+        auto* scratch = static_cast<uint8_t*>(libgs_GsGetWorkBase());
+        auto* base = reinterpret_cast<uint32_t*>(scratch);
         auto* end = GS_WORK_BASES[ACTIVE_FRAMEBUFFER] + sizeof(GS_WORK_BASES[0]);
         // Each row can submit two 12-word links. NPCs may sort ahead of
         // either traveler, so leave both maximum casts in the arena.
         constexpr int castBytes = 4 * half * 48;
         int reserve = traveler ? castBytes : 3 * castBytes;
-        if (reinterpret_cast<uint8_t*>(base) > end - reserve - 1024) return omitBlob;
+        if (scratch > end - reserve - 1024) return omitBlob;
 
         const int footX = (anchor.x0 + anchor.x3) >> 1;
         const int footY = (anchor.y0 + anchor.y3) >> 1;
         const int floor = entity.posData->location.y;
         const auto& root = entity.posData->location;
         bool shore = material == IceSurface::Material::Water;
-        int strength = (light.strength * detail) >> 3;
+        int strength = traveler ? light.strength : (light.strength * light.npcDetail) >> 3;
         // MAYO10's surf is resolved in 127. At 126 the cast follows
         // those patches but still precedes the mask reset (LIFO).
         int depth = mirror ? (CURRENT_SCREEN == 8 ? 126 : 127) : 4093;
         auto* bucket = ACTIVE_ORDERING_TABLE->origin + depth;
         bool ice = material == IceSurface::Material::Ice;
-        if (!traveler && ice && light.visible >= 5) return false;
+        if (ice && !traveler && light.visible >= 5) return false;
         if (ice && IceSurface::reflective(footX, footY)) strength = (strength * 3) >> 2;
         // Only NPCs shed articulation in a crowd. At ledges, on shorelines
         // and on finished floors keep the per-row clip for their contacts.
@@ -97,14 +102,19 @@ namespace TerrainShadow
         auto* model = getDigimonData(entity.type);
         int count = contact ? 0 : min(limit, model->boneCount);
         int slot = min(2, *index);
-        if (slot == 2 && count && SHADOW_PARTS.npc != *index) {
-            measureModel(SHADOW_PARTS.models[slot], entity, false, count);
-            SHADOW_PARTS.npc = *index;
+        bool player = *index == 0 && count == playerBones;
+        // Both stadium fighters get the sweeps and wing treatment.
+        // Slot zero keeps the tamer's separate 17-joint key.
+        bool partner = (*index == 1 || !map) && count && *index != 0;
+        bool posed = player || partner;
+        // The borrowed model page stores narrower swept radii only for
+        // the arena rival. Keep those measurements distinct across modes.
+        int tag = *index | (partner << 4);
+        if (count && !traveler && SHADOW_PARTS.npc != tag) {
+            measureModel(SHADOW_PARTS.models[slot], entity, partner, count);
+            SHADOW_PARTS.npc = tag;
         }
         Joint joints[limit]{};
-        bool player = *index == 0 && count == playerBones;
-        bool partner = *index == 1 && !contact;
-        bool posed = player || partner;
         for (int i = 0; i < count; ++i) {
             auto& center = SHADOW_PARTS.models[slot][i].center;
             uint16_t shape = center.pad;
@@ -122,13 +132,14 @@ namespace TerrainShadow
             int x = world.t[0] + p.x;
             int z = world.t[2] + p.z;
             int reach = max(abs(x - root.x), abs(z - root.z));
-            int weight = 256 - (max(0, height - 80) >> 1) - (max(0, reach - 100) >> 1);
+            int shade;
+            int weight = projectionWeight(height, reach, model->radius, shade);
             int opacity = (strength * weight) >> 8;
             if (opacity < 8) continue;
             // Keep contacts grounded. Dim the cast after choosing joints
             // so that twilight cannot disconnect a limb at the cutoff.
             opacity -= (opacity * min(height, light.moon)) >> 8;
-            if (partner) height = partnerHeight(height, reach, weight, opacity, model->radius);
+            if (partner && shade < 216) opacity = max(8, (opacity * (shade + 40) + 128) >> 8);
             x += (height * light.x) >> 8;
             z += (height * light.z) >> 8;
             auto screen = getMapPosition(x, floor, z);
@@ -163,21 +174,20 @@ namespace TerrainShadow
             joint.link = link;
         }
 
-        auto& shadow = posed ? SHADOW_PARTS.casts[slot] : local;
-        if (posed) {
-            auto* saved = SHADOW_PARTS.keys + slot * playerBones;
-            if (SHADOW_PARTS.poses[slot].changed(saved, joints, count)) {
-                // Posed casts live in the cache. Reuse the unused local
-                // silhouette as scratch only while rebuilding a partner.
-                static_assert(sizeof(local) >= maxLinkBytes);
-                shadow.rasterize(joints, count, partner ? reinterpret_cast<uint8_t*>(&local) : nullptr);
-            }
+        // The rival rebuilds locally. Only the travelers own pose pages.
+        auto& shadow = posed && traveler ? SHADOW_PARTS.casts[slot] : local;
+        if (posed && (!traveler || SHADOW_PARTS.poses[slot].changed(
+                                      SHADOW_PARTS.keys + slot * playerBones, joints, count))) {
+            // Use the reserved, still unlinked bytes in the inactive work
+            // buffer. Rasterization consumes every link before strip emission.
+            static_assert(castBytes >= maxLinkBytes);
+            shadow.rasterize(joints, count, partner ? scratch : nullptr);
         }
         // Never cache the receiver, clipped range or emitted commands.
         int first = shadow.begin;
         int last = shadow.end;
         Floor boundary[half * 2];
-        bool clipped = clipFloor(boundary, footY - half, footX, shadow);
+        bool clipped = map && clipFloor(boundary, footY - half, footX, shadow);
 
         // Rows of a separate platform can be closest to the same X but
         // disconnected from the feet. Stop at the first break on each side.

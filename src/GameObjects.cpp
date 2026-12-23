@@ -53,8 +53,7 @@ extern "C"
 
     void tickObjects()
     {
-        for (auto& obj : WORLD_OBJECTS)
-            if (obj.objectId != ObjectID::NONE && obj.tick) obj.tick(obj.instanceId);
+        tickObjectCallbacks();
 
         finishObjectTicks(0);
     }
@@ -62,8 +61,7 @@ extern "C"
     void renderObjects()
     {
         IceReflection::begin();
-        for (auto& obj : WORLD_OBJECTS)
-            if (obj.objectId != ObjectID::NONE && obj.render) obj.render(obj.instanceId);
+        renderObjectCallbacks();
         IceReflection::finish();
     }
 

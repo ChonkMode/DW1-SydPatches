@@ -113,6 +113,18 @@ extern "C"
     // TODO can be relocated
     extern Object WORLD_OBJECTS[129];
 
+    [[gnu::always_inline]] inline void tickObjectCallbacks()
+    {
+        for (auto& obj : WORLD_OBJECTS)
+            if (obj.objectId != ObjectID::NONE && obj.tick) obj.tick(obj.instanceId);
+    }
+
+    [[gnu::always_inline]] inline void renderObjectCallbacks()
+    {
+        for (auto& obj : WORLD_OBJECTS)
+            if (obj.objectId != ObjectID::NONE && obj.render) obj.render(obj.instanceId);
+    }
+
     void initializeWorldObjects();
     bool addObject(ObjectID id, uint16_t instanceId, TickFunction tickFunc, RenderFunction renderFunc);
     bool removeObject(ObjectID id, uint16_t instance);

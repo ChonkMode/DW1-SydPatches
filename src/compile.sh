@@ -86,6 +86,7 @@ FLAGS="-O3 -std=c++23 -T linker.ld -mabi=32 -march=r3000 -r -mel -nostdlib -mexp
 "$MIPS_CXX" BTL/EFEOperands.cpp -o ../compiled/BTLEFEOperands.lib $FLAGS
 "$MIPS_CXX" BTL/EFEIndexedOperand.cpp -o ../compiled/BTLEFEIndexedOperand.lib $FLAGS
 "$MIPS_CXX" BTL/EFEAddressOperand.cpp -o ../compiled/BTLEFEAddressOperand.lib $FLAGS
+"$MIPS_CXX" STD/ArenaFrame.cpp -o ../compiled/STDArenaFrame.lib $FLAGS -Os
 "$MIPS_CXX" STD/EFEOperands.cpp -o ../compiled/STDEFEOperands.lib $FLAGS
 "$MIPS_CXX" STD/EFEIndexedOperand.cpp -o ../compiled/STDEFEIndexedOperand.lib $FLAGS
 "$MIPS_CXX" STD/EFEAddressOperand.cpp -o ../compiled/STDEFEAddressOperand.lib $FLAGS

@@ -1,6 +1,8 @@
 #include "TerrainShadow.hpp"
 
 #include "Math.hpp"
+#include "extern/psx.hpp"
+#include "extern/dtl/vector.hpp"
 
 namespace TerrainShadow
 {
@@ -8,7 +10,7 @@ namespace TerrainShadow
     {
         // Keep the intervals ordered. If a third separate part arrives,
         // keep the two strongest instead of drawing across a wide gap.
-        void include(Span* row, int l, int r, int opacity)
+        void include(Span* row, int8_t l, int8_t r, int8_t opacity)
         {
             auto& a = row[0];
             auto& b = row[1];
@@ -20,7 +22,7 @@ namespace TerrainShadow
                 if (opacity > a.opacity) a.opacity = opacity;
                 return;
             }
-            Span part{static_cast<int8_t>(l), static_cast<int8_t>(r), static_cast<int8_t>(opacity)};
+            Span part{l, r, opacity};
             if (!a.opacity) {
                 a = part;
                 return;
@@ -99,25 +101,33 @@ namespace TerrainShadow
     // own, and shared branches contribute at most one sweep per bone.
     void Silhouette::rasterize(const Joint* joints, int count, uint8_t* partnerLinks)
     {
-        begin = 4 * half;
-        end = 0;
-        for (auto& span : spans) span = {};
+        // Model sorting has returned. No GPU or GTE submissions occur
+        // during this rebuild, so borrow its fast 1 KiB scratchpad until
+        // the active rows have been copied back to their owner.
+        static_assert(sizeof(Silhouette) <= sizeof(SCRATCHPAD));
+        static_assert(alignof(Silhouette) <= alignof(decltype(SCRATCHPAD)));
+        auto* work = new (&SCRATCHPAD) Silhouette;
         unsigned linked = 0;
         for (int i = 0; i < count; ++i) {
             auto& joint = joints[i];
             if (!joint.opacity || (joint.link & Joint::pivot)) continue;
-            cover(joint.x, joint.y, joint.w, joint.h, joint.opacity);
+            work->cover(joint.x, joint.y, joint.w, joint.h, joint.opacity);
             int child = i;
             while (!(linked & (1u << child))) {
                 linked |= 1u << child;
                 int parent = (joints[child].link & 31) - 1;
                 if (parent < 0) break;
-                sweep(joints[parent], joints[child]);
+                work->sweep(joints[parent], joints[child]);
                 child = parent;
             }
         }
-        keepBody();
-        if (partnerLinks) connectLimbs(partnerLinks);
+        work->keepBody();
+        if (partnerLinks) work->connectLimbs(partnerLinks);
+        begin = work->begin;
+        end = work->end;
+        for (int i = begin; i < end; ++i)
+            spans[i] = work->spans[i];
+        new (&SCRATCHPAD) decltype(SCRATCHPAD);
     }
 
     // Only a complete equal key can bypass rasterization. Every byte of
