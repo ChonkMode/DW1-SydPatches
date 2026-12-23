@@ -271,7 +271,7 @@
 .psx
 
 .org 0x8005df2c
-  jal tickObjects
+  jal tickFieldObjects
 
 .org 0x8005df34
   jal renderObjects

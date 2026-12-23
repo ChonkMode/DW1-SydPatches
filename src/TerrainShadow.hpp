@@ -85,6 +85,13 @@ namespace TerrainShadow
     };
     extern Sweep sweep;
 
+    // Field encounters, results and setup all use the current map.
+    // VS combat has its own scene and keeps the original shadows.
+    inline bool usesMapLighting()
+    {
+        return GAME_STATE <= 3;
+    }
+
     struct Light
     {
         int x, z, strength, detail, npcDetail, visible, age;

@@ -217,7 +217,7 @@ namespace IceReflection
     {
         TerrainShadow::beginFrame();
         reflected  = false;
-        collecting = onIceMap() && GAME_STATE <= 3 && !(POLLED_INPUT & InputButtons::BUTTON_L2);
+        collecting = onIceMap() && TerrainShadow::usesMapLighting() && !(POLLED_INPUT & InputButtons::BUTTON_L2);
         if (!collecting) return;
         offsetX = GAME_STATE ? DRAWING_OFFSET_X : DRAWING_OFFSET_X_COPY;
         offsetY = GAME_STATE ? DRAWING_OFFSET_Y : DRAWING_OFFSET_Y_COPY;

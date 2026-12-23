@@ -97,14 +97,14 @@ namespace TerrainShadow
 
     void beginFrame()
     {
-        // Count field frames independently of shoulder mode or diagnostics.
         static int map;
-        if (GAME_STATE != 0 || map != CURRENT_SCREEN) {
+        if (!usesMapLighting() || map != CURRENT_SCREEN) {
             map = CURRENT_SCREEN;
             light = {};
         }
-        if (GAME_STATE != 0) return;
-        light.age = min(60, light.age + 1);
+        if (!usesMapLighting()) return;
+        // Count only consecutive field frames for optional chest shadows.
+        light.age = GAME_STATE ? 0 : min(60, light.age + 1);
         if (POLLED_INPUT & InputButtons::BUTTON_R2) return;
 
         // A unit direction contributes in proportion to incident light on a

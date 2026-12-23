@@ -50,7 +50,7 @@ namespace TerrainShadow
 
     bool draw(Entity& entity, const POLY_FT4& anchor, bool mirror)
     {
-        if (GAME_STATE != 0 || (POLLED_INPUT & InputButtons::BUTTON_R2) || entity.flatSprite != 0xFF)
+        if (!usesMapLighting() || (POLLED_INPUT & InputButtons::BUTTON_R2) || entity.flatSprite != 0xFF)
             return false;
         // The legacy blob ignores ledges. Suppress it when no projected
         // coverage is available on an outlined floor.

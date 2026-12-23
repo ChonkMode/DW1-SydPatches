@@ -2,7 +2,6 @@
 #include "GameObjects.hpp"
 #include "IceReflection.hpp"
 
-#include "Timestamp.hpp"
 #include "extern/dw1.hpp"
 #include "extern/libgpu.hpp"
 
@@ -54,26 +53,18 @@ extern "C"
 
     void tickObjects()
     {
-        auto start = getTimestamp();
-
         for (auto& obj : WORLD_OBJECTS)
             if (obj.objectId != ObjectID::NONE && obj.tick) obj.tick(obj.instanceId);
 
-        uint32_t diff1 = getTimestamp() - start;
         finishObjectTicks(0);
-        uint32_t diff2 = getTimestamp() - start;
-        // printf("Tick  : %dµs | %dµs\n", diff2, diff2 - diff1);
     }
 
     void renderObjects()
     {
         IceReflection::begin();
-        auto start = getTimestamp();
         for (auto& obj : WORLD_OBJECTS)
             if (obj.objectId != ObjectID::NONE && obj.render) obj.render(obj.instanceId);
-        uint32_t diff = getTimestamp() - start;
         IceReflection::finish();
-        // printf("Render: %dµs\n", diff);
     }
 
     void initializeAttackObjects()
