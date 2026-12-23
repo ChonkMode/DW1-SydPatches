@@ -5,23 +5,30 @@
 
 namespace TerrainShadow
 {
-    // One turn per day from midnight. At both horizons the drift is at
-    // an extremum and the squared elevation is zero. The two arcs share
-    // the same position and zero velocity there, even at different depths.
+    Sweep sweep = Sweep::FullTurn;
+
     void skyCycle()
     {
+        // One turn is 4096 units. Keep the map's own bearing at noon.
         int phase = ((HOUR * 60 + MINUTE) * 128 + 22) / 45;
-        int drift = (libgte_rsin(phase) * 76 + 2048) >> 12;
+        int bearing = libgte_ratan2(light.z, light.x);
+        if (sweep == Sweep::HalfTurn)
+            bearing -= (libgte_rsin(phase) + 2) >> 2; // ±1024 at the horizons
+        else
+            bearing += phase - 2048;
+
+        // Reach per 256 units of height. Both arcs meet at 240 and
+        // shorten smoothly to 120 at noon and 88 at midnight.
         int elevation = libgte_rcos(phase);
         bool night = elevation > 0;
-        int arc = elevation * elevation;
-        int length = 256 - ((arc >> 12) * (night ? 128 : 90) >> 12);
-        light.x = max(-288, min(288, ((light.x * length + 128) >> 8) - drift));
-        light.z = (light.z * length + 128) >> 8;
+        int arc = (elevation * elevation) >> 12;
+        int length = 240 - ((arc * (night ? 152 : 120)) >> 12);
+        light.x = (libgte_rcos(bearing) * length + 2048) >> 12;
+        light.z = (libgte_rsin(bearing) * length + 2048) >> 12;
 
         // Fade high parts most at twilight. Sunlight reaches full strength
         // before noon, while even high moonlight retains half the softness.
-        light.moon = max(0, 176 - ((arc >> 12) * (night ? 48 : 512) >> 12));
+        light.moon = max(0, 176 - ((arc * (night ? 48 : 512)) >> 12));
     }
 
     void moonEdge(Strip& strip, int width)

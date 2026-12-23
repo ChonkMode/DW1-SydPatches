@@ -78,6 +78,13 @@ namespace TerrainShadow
     };
     void shadeFloor(Strip& strip, int l, int r, int y);
 
+    enum class Sweep : uint8_t
+    {
+        FullTurn, // 360 degrees over one day
+        HalfTurn, // 180 degrees in daylight, retraced at night
+    };
+    extern Sweep sweep;
+
     struct Light
     {
         int x, z, strength, detail, npcDetail, visible, age;
